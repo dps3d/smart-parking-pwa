@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}Офлайн — Bosco Lviv Parking{% endblock %}
+
+{% block content %}
+<div class="screen-enter space-y-5">
+  <div class="flex-row">
+    <div class="logo-square">P</div>
+    <div>
+      <p class="eyebrow">ОФЛАЙН-РЕЖИМ</p>
+      <h1 class="h1-title" style="font-size:1.3rem;">Немає підключення до мережі</h1>
+    </div>
+  </div>
+
+  <div class="card-dark-session space-y-4">
+    <span class="badge-amber">ОЧІКУВАННЯ ЗВ’ЯЗКУ</span>
+    <p style="margin:0; font-size:0.85rem; color:#94A3B8; line-height:1.55;">
+      Кешована оболонка PWA активна. Щойно мобільний інтернет відновиться, поточний таймер і сума стоянки оновляться автоматично.
+    </p>
+    <button type="button" class="btn-blue" onclick="window.location.reload()">
+      Оновити сторінку
+    </button>
+  </div>
+
+  <div class="card-subtle">
+    <p style="margin:0; font-size:0.78rem; color:var(--text-sub); line-height:1.5;">
+      <strong style="color:var(--text-main);">Оплата без інтернету.</strong> Якщо зв’язок відсутній біля виїзду, прикладіть банківську картку або телефон із NFC до POS-термінала на стійці X-01.
+    </p>
+  </div>
+</div>
+{% endblock %}

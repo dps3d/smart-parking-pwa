@@ -10,13 +10,38 @@ from .models import ParkingSession, Payment, QRToken, Tariff, Vehicle
 from .utils import format_plate, normalize_plate
 
 
-class HealthcheckTests(TestCase):
+class HealthcheckAndPwaShellTests(TestCase):
     def test_healthcheck_returns_ok(self):
         response = self.client.get(reverse("parking:healthcheck"))
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["status"], "ok")
         self.assertEqual(data["app"], "Bosco Lviv Parking")
+
+    def test_manifest_json_served_with_standalone_display(self):
+        response = self.client.get(reverse("parking:manifest"))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("application/manifest+json", response["Content-Type"])
+        payload = response.json()
+        self.assertEqual(payload["display"], "standalone")
+        self.assertEqual(payload["background_color"], "#0B101B")
+        self.assertTrue(len(payload["icons"]) >= 3)
+
+    def test_service_worker_served_at_root_scope(self):
+        response = self.client.get(reverse("parking:service_worker"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Service-Worker-Allowed"], "/")
+        self.assertIn("CACHE_NAME", response.content.decode())
+
+    def test_offline_and_dashboard_shell_render(self):
+        offline_resp = self.client.get(reverse("parking:offline"))
+        self.assertEqual(offline_resp.status_code, 200)
+        self.assertContains(offline_resp, "POS-термінала")
+
+        home_resp = self.client.get(reverse("parking:dashboard"))
+        self.assertEqual(home_resp.status_code, 200)
+        self.assertContains(home_resp, "Bosco Lviv Parking")
+        self.assertContains(home_resp, "manifest.json")
 
 
 class PlateUtilsTests(TestCase):
@@ -43,7 +68,6 @@ class ParkingModelBillingTests(TestCase):
 
     def test_billable_duration_subtracts_free_minutes(self):
         now = timezone.now()
-        # 75 minutes total -> 15 min free -> 60 min billable = 40.00 UAH
         session = ParkingSession.objects.create(
             plate_number="BC1234AA",
             tariff=self.tariff,

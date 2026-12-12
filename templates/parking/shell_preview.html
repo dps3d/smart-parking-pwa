@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+
+{% block title %}Bosco Lviv Parking — Розумний Паркінг{% endblock %}
+
+{% block content %}
+<div class="screen-enter space-y-5">
+  <!-- Привітання (як у pwa.html) -->
+  <div class="flex-between">
+    <div>
+      <p class="eyebrow">НАВЧАЛЬНИЙ ЦЕНТР BOSCO LVIV</p>
+      <h1 class="h1-title">Добрий день, Олег</h1>
+    </div>
+    <div class="avatar-circle">ОК</div>
+  </div>
+
+  <!-- Головна темна картка сесії (пропорції pwa.html) -->
+  <div class="card-dark-session space-y-4">
+    <div class="flex-between">
+      <span class="badge-active">
+        <span class="dot-pulse"></span> АКТИВНА СЕСІЯ
+      </span>
+      {% include "parking/includes/plate_badge.html" with plate="BC 1234 AA" %}
+    </div>
+
+    <div class="flex-row" style="gap:0.375rem; color:#94A3B8; font-size:0.75rem; font-weight:500;">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
+      </svg>
+      <span>{{ parking_location }}</span>
+    </div>
+
+    <div>
+      <div class="font-mono tabular-nums" style="font-size:2.9rem; font-weight:700; line-height:1; letter-spacing:-0.03em;">
+        <span style="color:#FFFFFF;">01:47</span><span style="color:#64748B;">:25</span>
+      </div>
+      <p style="margin:0.5rem 0 0; font-size:0.75rem; color:#94A3B8;">Тривалість паркування</p>
+    </div>
+
+    <hr class="hr-dark" />
+
+    <div class="grid-2">
+      <div>
+        <p style="margin:0; font-size:10px; font-weight:700; letter-spacing:0.06em; color:#94A3B8; text-transform:uppercase;">ПОТОЧНА ВАРТІСТЬ</p>
+        <p class="font-mono tabular-nums" style="margin:0.2rem 0 0; font-size:1.4rem; font-weight:700; color:#FFFFFF;">₴61.60</p>
+        <p style="margin:0.15rem 0 0; font-size:11px; color:#94A3B8;">₴{{ tariff.hourly_rate }} / год · {{ tariff.free_minutes }} хв безкоштовно</p>
+      </div>
+      <div>
+        <p style="margin:0; font-size:10px; font-weight:700; letter-spacing:0.06em; color:#94A3B8; text-transform:uppercase;">ЧАС В’ЇЗДУ</p>
+        <p class="font-mono tabular-nums" style="margin:0.2rem 0 0; font-size:1.4rem; font-weight:700; color:#FFFFFF;">11:00</p>
+        <p style="margin:0.15rem 0 0; font-size:11px; color:#94A3B8;">Ворота E-01 · авторозпізнавання</p>
+      </div>
+    </div>
+
+    <!-- ANPR блок як у pwa.html -->
+    <div class="dark-subbox flex-between">
+      <div class="flex-row" style="min-width:0;">
+        <div style="width:44px; height:44px; border-radius:12px; background:#1E293B; border:1px solid #334155; color:#60A5FA; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 17H3v-4l2-5h9l2 5v4h-2" />
+            <circle cx="7" cy="17" r="2" />
+            <circle cx="13" cy="17" r="2" />
+            <path d="M9 17h2" />
+            <path d="M19 19V9" />
+            <path d="M16 11l5-5" stroke="#34D399" />
+          </svg>
+        </div>
+        <div style="min-width:0;">
+          <div class="flex-row" style="gap:0.375rem;">
+            <span style="width:6px; height:6px; border-radius:999px; background:#34D399; flex-shrink:0;"></span>
+            <p style="margin:0; font-size:0.75rem; font-weight:700; color:#FFFFFF;">В’їзд · Ворота E-01</p>
+          </div>
+          <p class="font-mono" style="margin:0.15rem 0 0; font-size:11px; color:#94A3B8;">ANPR фіксація номера</p>
+        </div>
+      </div>
+
+      <span class="font-mono" style="padding:0.25rem 0.625rem; border-radius:8px; background:#1E293B; border:1px solid #334155; font-size:11px; font-weight:700; color:#34D399; flex-shrink:0;">
+        ANPR · 99.4%
+      </span>
+    </div>
+  </div>
+
+  <!-- Головна синя кнопка (як у pwa.html) -->
+  <button type="button" class="btn-blue" onclick="window.showToast('Заїзд BC 1234 AA зафіксовано!', 'blue')">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+    </svg>
+    <span>Перевірити сповіщення PWA</span>
+  </button>
+
+  <!-- Нижня інформаційна картка з іконкою сканування (як у pwa.html) -->
+  <div class="card-subtle flex-row" style="align-items:flex-start; gap:0.875rem;">
+    <div style="width:40px; height:40px; border-radius:12px; background:var(--bg-muted); color:var(--text-sub); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="8" y1="12" x2="16" y2="12"/>
+      </svg>
+    </div>
+    <p style="margin:0; font-size:0.75rem; color:var(--text-sub); line-height:1.55;">
+      <strong style="color:var(--text-main); font-weight:600;">Безталонний проїзд за номером.</strong> Камери зчитують <span class="font-mono" style="font-weight:600; color:var(--text-main);">BC 1234 AA</span> на в’їзді та виїзді — сканувати QR-коди чи діставати телефон біля шлагбаума не потрібно.
+    </p>
+  </div>
+</div>
+{% endblock %}
