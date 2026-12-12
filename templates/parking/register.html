@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+
+{% block title %}Реєстрація — Bosco Lviv Parking{% endblock %}
+
+{% block content %}
+<div class="screen-enter space-y-5">
+  <div class="flex-row">
+    <div class="logo-square">P</div>
+    <div>
+      <p class="eyebrow">НОВИЙ ПРОФІЛЬ ВОДІЯ</p>
+      <h1 class="h1-title" style="font-size:1.35rem;">Реєстрація у PWA</h1>
+    </div>
+  </div>
+
+  <div class="card-white-lg space-y-4">
+    <p style="margin:0; font-size:0.78rem; color:var(--text-sub); line-height:1.5;">
+      Додайте свій номер авто одразу при реєстрації — якщо машина вже на паркінгу, активна сесія підтягнеться автоматично.
+    </p>
+
+    {% if form.non_field_errors %}
+      <div style="padding:0.75rem 0.9rem; border-radius:14px; background:var(--rose-soft); color:var(--rose); font-size:0.78rem; font-weight:600;">
+        {% for err in form.non_field_errors %}{{ err }}{% endfor %}
+      </div>
+    {% endif %}
+
+    <form method="post" action="{% url 'parking:register' %}" class="space-y-3">
+      {% csrf_token %}
+      <div>
+        <label class="input-label" for="{{ form.first_name.id_for_label }}">Ім’я</label>
+        {{ form.first_name }}
+        {% if form.first_name.errors %}
+          <p style="margin:0.25rem 0 0; font-size:0.73rem; color:var(--rose); font-weight:600;">{{ form.first_name.errors.0 }}</p>
+        {% endif %}
+      </div>
+
+      <div>
+        <label class="input-label" for="{{ form.email.id_for_label }}">Email</label>
+        {{ form.email }}
+        {% if form.email.errors %}
+          <p style="margin:0.25rem 0 0; font-size:0.73rem; color:var(--rose); font-weight:600;">{{ form.email.errors.0 }}</p>
+        {% endif %}
+      </div>
+
+      <div>
+        <label class="input-label" for="{{ form.password.id_for_label }}">Пароль</label>
+        {{ form.password }}
+        {% if form.password.errors %}
+          <p style="margin:0.25rem 0 0; font-size:0.73rem; color:var(--rose); font-weight:600;">{{ form.password.errors.0 }}</p>
+        {% endif %}
+      </div>
+
+      <hr class="hr-light" />
+
+      <div>
+        <label class="input-label" for="{{ form.plate_number.id_for_label }}">Держномер авто (необов’язково)</label>
+        {{ form.plate_number }}
+        {% if form.plate_number.errors %}
+          <p style="margin:0.25rem 0 0; font-size:0.73rem; color:var(--rose); font-weight:600;">{{ form.plate_number.errors.0 }}</p>
+        {% endif %}
+      </div>
+
+      <div>
+        <label class="input-label" for="{{ form.vehicle_label.id_for_label }}">Марка / опис авто (необов’язково)</label>
+        {{ form.vehicle_label }}
+      </div>
+
+      <div style="padding-top:0.35rem;">
+        <button type="submit" class="btn-blue">
+          Створити акаунт та увійти
+        </button>
+      </div>
+    </form>
+
+    <hr class="hr-light" />
+
+    <p style="margin:0; text-align:center; font-size:0.78rem; color:var(--text-sub);">
+      Вже маєте акаунт?
+      <a href="{% url 'parking:login' %}" style="color:var(--brand-blue); font-weight:700;">Увійти</a>
+    </p>
+  </div>
+</div>
+{% endblock %}

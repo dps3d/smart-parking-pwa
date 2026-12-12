@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+
+{% block title %}Вхід — Bosco Lviv Parking{% endblock %}
+
+{% block content %}
+<div class="screen-enter space-y-5">
+  <!-- Шапка входу -->
+  <div class="flex-row">
+    <div class="logo-square">P</div>
+    <div>
+      <p class="eyebrow">НАВЧАЛЬНИЙ ЦЕНТР BOSCO LVIV</p>
+      <h1 class="h1-title" style="font-size:1.35rem;">Кабінет водія</h1>
+    </div>
+  </div>
+
+  <!-- Швидкий демо-вхід в один клік для показу викладачам -->
+  <div class="card-dark-session space-y-3">
+    <div class="flex-between">
+      <span class="badge-active">ДЕМО ДЛЯ ЗАХИСТУ</span>
+      {% include "parking/includes/plate_badge.html" with plate="BC 1234 AA" %}
+    </div>
+    <p style="margin:0; font-size:0.78rem; color:#94A3B8; line-height:1.5;">
+      Миттєвий вхід у готовий профіль водія <strong style="color:#FFF;">Олега Коваля</strong> з активною паркувальною сесією, прив’язаними авто та історією квитанцій.
+    </p>
+    <form method="post" action="{% url 'parking:demo_login' %}">
+      {% csrf_token %}
+      <button type="submit" class="btn-blue" style="height:46px; font-size:0.84rem;">
+        Увійти як демо-водій (Олег)
+      </button>
+    </form>
+  </div>
+
+  <!-- Форма входу за Email та паролем -->
+  <div class="card-white-lg space-y-4">
+    <div>
+      <h2 style="margin:0; font-size:1rem; font-weight:800;">Вхід за Email</h2>
+      <p style="margin:0.2rem 0 0; font-size:0.76rem; color:var(--text-sub);">
+        Авторизуйтесь, щоб бачити активні сесії своїх авто та оплачувати без зупинок.
+      </p>
+    </div>
+
+    {% if form.non_field_errors %}
+      <div style="padding:0.75rem 0.9rem; border-radius:14px; background:var(--rose-soft); color:var(--rose); font-size:0.78rem; font-weight:600;">
+        {% for err in form.non_field_errors %}{{ err }}{% endfor %}
+      </div>
+    {% endif %}
+
+    <form method="post" action="{% url 'parking:login' %}" class="space-y-3">
+      {% csrf_token %}
+      {% if next_url %}
+        <input type="hidden" name="next" value="{{ next_url }}" />
+      {% endif %}
+      <div>
+        <label class="input-label" for="{{ form.email.id_for_label }}">Email</label>
+        {{ form.email }}
+        {% if form.email.errors %}
+          <p style="margin:0.25rem 0 0; font-size:0.73rem; color:var(--rose); font-weight:600;">{{ form.email.errors.0 }}</p>
+        {% endif %}
+      </div>
+
+      <div>
+        <label class="input-label" for="{{ form.password.id_for_label }}">Пароль</label>
+        {{ form.password }}
+        {% if form.password.errors %}
+          <p style="margin:0.25rem 0 0; font-size:0.73rem; color:var(--rose); font-weight:600;">{{ form.password.errors.0 }}</p>
+        {% endif %}
+      </div>
+
+      <div style="padding-top:0.25rem;">
+        <button type="submit" class="btn-dark" style="width:100%; height:50px; font-size:0.9rem;">
+          Увійти
+        </button>
+      </div>
+    </form>
+
+    <hr class="hr-light" />
+
+    <p style="margin:0; text-align:center; font-size:0.78rem; color:var(--text-sub);">
+      Ще немає профілю?
+      <a href="{% url 'parking:register' %}" style="color:var(--brand-blue); font-weight:700;">Зареєструватися</a>
+    </p>
+  </div>
+
+  <!-- Підказка про гостьовий режим без реєстрації -->
+  <div class="card-subtle">
+    <p style="margin:0; font-size:0.75rem; color:var(--text-sub); line-height:1.5;">
+      <strong style="color:var(--text-main);">Разовий заїзд без реєстрації?</strong> Ви можете оплатити стоянку карткою на POS-терміналі біля шлагбаума або відсканувати одноразовий QR-код на екрані виїзної стійки.
+    </p>
+  </div>
+</div>
+{% endblock %}

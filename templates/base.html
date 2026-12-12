@@ -60,6 +60,12 @@
           </svg>
           <span id="theme-label">Авто</span>
         </button>
+        {% if request.user.is_authenticated %}
+          <form method="post" action="{% url 'parking:logout' %}" style="margin:0;">
+            {% csrf_token %}
+            <button type="submit" class="tool-chip" title="Вийти з акаунту">Вийти</button>
+          </form>
+        {% endif %}
         {% block header_actions %}{% endblock %}
       </div>
     </div>

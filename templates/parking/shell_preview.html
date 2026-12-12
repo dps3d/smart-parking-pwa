@@ -8,9 +8,9 @@
   <div class="flex-between">
     <div>
       <p class="eyebrow">НАВЧАЛЬНИЙ ЦЕНТР BOSCO LVIV</p>
-      <h1 class="h1-title">Добрий день, Олег</h1>
+      <h1 class="h1-title">Добрий день, {{ driver_name }}</h1>
     </div>
-    <div class="avatar-circle">ОК</div>
+    <div class="avatar-circle">{{ driver_initials }}</div>
   </div>
 
   <!-- Головна темна картка сесії (пропорції pwa.html) -->
@@ -19,7 +19,7 @@
       <span class="badge-active">
         <span class="dot-pulse"></span> АКТИВНА СЕСІЯ
       </span>
-      {% include "parking/includes/plate_badge.html" with plate="BC 1234 AA" %}
+      {% include "parking/includes/plate_badge.html" with plate=primary_plate %}
     </div>
 
     <div class="flex-row" style="gap:0.375rem; color:#94A3B8; font-size:0.75rem; font-weight:500;">
