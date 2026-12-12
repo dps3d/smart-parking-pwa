@@ -51,6 +51,12 @@
       </div>
 
       <div class="header-tools">
+        {% if validation_inspector_enabled %}
+          <button type="button" class="tool-chip tool-chip-blue" onclick="document.getElementById('global-validation-modal').hidden=false; if(window.BoscoValidationInspector) window.BoscoValidationInspector.updateSummary();" title="Загальний реєстр перевірок програми (DEV режим)">
+            <span>Перевірки</span>
+            <span id="header-val-count" class="font-mono" style="font-weight:800;">DEV</span>
+          </button>
+        {% endif %}
         <button type="button" class="tool-chip tool-chip-blue" data-pwa-install hidden onclick="window.installPwa()">
           + Додати
         </button>
@@ -145,7 +151,58 @@
     </div>
   </div>
 
+  {% if validation_inspector_enabled %}
+  <!-- Global Validation Catalog & Current Screen Diagnostics Modal (DEV ONLY) -->
+  <div id="global-validation-modal" class="modal-overlay" hidden onclick="if(event.target===this)this.hidden=true">
+    <div class="modal-card screen-enter space-y-4" style="max-width:34rem; max-height:86dvh; overflow-y:auto;">
+      <div class="flex-between">
+        <div>
+          <p class="eyebrow">ДІАГНОСТИЧНИЙ РЕЖИМ · CONFIG/SETTINGS.PY</p>
+          <h3 style="margin:0.2rem 0 0; font-size:1.05rem; font-weight:800;">Система перевірок даних у програмі</h3>
+        </div>
+        <button type="button" class="tool-chip" onclick="document.getElementById('global-validation-modal').hidden=true">✕</button>
+      </div>
+
+      <div style="padding:0.65rem 0.85rem; border-radius:12px; background:var(--bg-muted); font-size:0.73rem; color:var(--text-sub); line-height:1.45;">
+        Прапорець у коді: <code class="font-mono" style="color:var(--text-main); font-weight:700;">VALIDATION_INSPECTOR_ENABLED = True</code> (<code class="font-mono">config/settings.py</code>). У продакшені при значенні <code class="font-mono">False</code> усі діагностичні блоки та скрипт інспектора повністю вимикаються з DOM.
+      </div>
+
+      <!-- Стан полів на поточному екрані -->
+      <div class="val-box space-y-2">
+        <p class="eyebrow" style="color:var(--text-main);">ПОТОЧНА СТОРІНКА (LIVE)</p>
+        <div id="global-page-val-summary"></div>
+      </div>
+
+      <!-- Загальний перелік перевірок по всій програмі -->
+      <div class="space-y-3">
+        <p class="eyebrow">ЗАГАЛЬНИЙ РЕЄСТР ПЕРЕВІРОК ПО ВСІЙ ПРОГРАМІ</p>
+        {% for block in global_validation_catalog %}
+          <div style="padding:0.85rem 0.95rem; border-radius:14px; border:1px solid var(--border-card); background:var(--bg-body);" class="space-y-2">
+            <div class="flex-between">
+              <strong style="font-size:0.8rem; color:var(--text-main);">{{ block.module }}</strong>
+              <span class="font-mono" style="font-size:0.66rem; color:var(--text-muted);">{{ block.scope }}</span>
+            </div>
+            <ul style="margin:0; padding-left:1.1rem; font-size:0.73rem; color:var(--text-sub); line-height:1.5;">
+              {% for r in block.rules %}
+                <li>{{ r }}</li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endfor %}
+      </div>
+
+      <button type="button" class="btn-dark" style="width:100%; height:44px;" onclick="document.getElementById('global-validation-modal').hidden=true">
+        Закрити інспектор
+      </button>
+    </div>
+  </div>
+  {% endif %}
+
   <script src="{% static 'js/app.js' %}?v={{ asset_version }}"></script>
+  {% if validation_inspector_enabled %}
+    <script>window.BOSCO_UA_REGIONS = {{ ua_region_codes_json|safe }};</script>
+    <script src="{% static 'js/validation_inspector.js' %}?v={{ asset_version }}"></script>
+  {% endif %}
   {% block extra_js %}{% endblock %}
 </body>
 </html>

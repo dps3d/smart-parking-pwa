@@ -91,16 +91,16 @@ class Command(BaseCommand):
             },
         )
 
-        # 4. Прив'язані автомобілі Олега
+        # 4. Прив'язані автомобілі Олега (без опису авто)
         car_skoda, _ = Vehicle.objects.update_or_create(
             user=driver,
             plate_number="BC1234AA",
-            defaults={"label": "Škoda Octavia · Сірий", "is_default": True},
+            defaults={"label": "", "is_default": True},
         )
         car_tesla, _ = Vehicle.objects.update_or_create(
             user=driver,
             plate_number="BC7710KT",
-            defaults={"label": "Tesla Model 3 · Білий", "is_default": False},
+            defaults={"label": "", "is_default": False},
         )
 
         now = timezone.now()

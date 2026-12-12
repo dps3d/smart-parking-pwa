@@ -9,8 +9,10 @@ urlpatterns = [
     path("register/", views.register_view, name="register"),
     path("demo-login/", views.demo_login_view, name="demo_login"),
     path("logout/", views.logout_view, name="logout"),
+    path("demo/simulate-entry/", views.demo_simulate_entry_view, name="demo_simulate_entry"),
     path("manifest.json", views.pwa_manifest, name="manifest"),
     path("sw.js", views.service_worker, name="service_worker"),
     path("offline/", views.offline_view, name="offline"),
     path("api/v1/health/", views.healthcheck, name="healthcheck"),
+    path("api/v1/pwa/sessions/active/", views.active_session_api, name="api_active_session"),
 ]

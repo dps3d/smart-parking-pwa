@@ -111,3 +111,11 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Bosco Lviv Parking domain defaults
 PARKING_BRAND_NAME = "Bosco Lviv Parking"
 PARKING_LOCATION_NAME = "Навчальний центр Bosco Lviv"
+
+# Toggleable Validation Inspector (for presentation / defense).
+# Set to False in production (or VALIDATION_INSPECTOR_ENABLED=False in .env)
+# to completely remove all validation diagnostic panels from the UI.
+VALIDATION_INSPECTOR_ENABLED = os.getenv(
+    "VALIDATION_INSPECTOR_ENABLED", "True"
+).lower() in ("true", "1", "yes")
+

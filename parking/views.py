@@ -1,18 +1,46 @@
+from decimal import Decimal
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model, login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.management import call_command
+from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.templatetags.static import static
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from .forms import DriverLoginForm, DriverRegistrationForm
-from .models import NotificationPreference, ParkingSession, Tariff, Vehicle
+from .models import GateEvent, NotificationPreference, ParkingSession, Tariff, Vehicle
 
 User = get_user_model()
+
+UK_WEEKDAYS = ("ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "НД")
+UK_MONTHS_SHORT = (
+    "",
+    "СІЧ",
+    "ЛЮТ",
+    "БЕР",
+    "КВІ",
+    "ТРА",
+    "ЧЕР",
+    "ЛИП",
+    "СЕР",
+    "ВЕР",
+    "ЖОВ",
+    "ЛИС",
+    "ГРУ",
+)
+
+
+def _format_uk_today_header(dt=None) -> str:
+    local_dt = timezone.localtime(dt or timezone.now())
+    wd = UK_WEEKDAYS[local_dt.weekday()]
+    mon = UK_MONTHS_SHORT[local_dt.month]
+    return f"{wd} · {local_dt.day:02d} {mon}"
 
 
 def _driver_display_meta(user):
@@ -26,6 +54,31 @@ def _driver_display_meta(user):
     else:
         initials = (user.username[:2] or "ВО").upper()
     return name, initials
+
+
+def _find_user_active_session(user):
+    """Find open session linked to user or matching any of the user's linked license plates."""
+    user_vehicles = list(user.vehicles.all())
+    plate_map = {v.plate_number: v for v in user_vehicles}
+
+    query = Q(user=user)
+    if plate_map:
+        query |= Q(plate_number__in=list(plate_map.keys()))
+
+    session = (
+        ParkingSession.objects.select_related("tariff", "vehicle")
+        .filter(query, status__in=ParkingSession.OPEN_STATUSES)
+        .order_by("-entry_time")
+        .first()
+    )
+
+    if session and session.user_id is None and session.plate_number in plate_map:
+        matched_vehicle = plate_map[session.plate_number]
+        session.user = user
+        session.vehicle = matched_vehicle
+        session.save(update_fields=["user", "vehicle", "updated_at"])
+
+    return session
 
 
 def healthcheck(request):
@@ -146,7 +199,7 @@ def login_view(request):
 
 
 def register_view(request):
-    """Driver registration with optional immediate license plate binding."""
+    """Driver registration with mandatory Ukrainian license plate validation (DSTU 4278)."""
     if request.user.is_authenticated:
         return redirect("parking:dashboard")
 
@@ -158,28 +211,29 @@ def register_view(request):
                 username=email,
                 email=email,
                 password=form.cleaned_data["password"],
-                first_name=form.cleaned_data["first_name"].strip(),
+                first_name=form.cleaned_data["first_name"],
             )
             NotificationPreference.objects.get_or_create(user=user)
 
-            plate = form.cleaned_data.get("plate_number")
-            if plate:
-                label = (form.cleaned_data.get("vehicle_label") or "").strip() or "Моє авто"
-                vehicle = Vehicle.objects.create(
-                    user=user,
-                    plate_number=plate,
-                    label=label,
-                    is_default=True,
-                )
-                # Automatically bind any open guest session matching this plate
-                ParkingSession.objects.filter(
-                    plate_number=vehicle.plate_number,
-                    user__isnull=True,
-                    status__in=ParkingSession.OPEN_STATUSES,
-                ).update(user=user, vehicle=vehicle)
+            plate = form.cleaned_data["plate_number"]
+            vehicle = Vehicle.objects.create(
+                user=user,
+                plate_number=plate,
+                label="",
+                is_default=True,
+            )
+            # Automatically bind any open guest session matching this plate
+            ParkingSession.objects.filter(
+                plate_number=vehicle.plate_number,
+                user__isnull=True,
+                status__in=ParkingSession.OPEN_STATUSES,
+            ).update(user=user, vehicle=vehicle)
 
             login(request, user)
-            messages.success(request, "Акаунт створено! Ласкаво просимо до Bosco Parking.")
+            messages.success(
+                request,
+                f"Акаунт створено! Номер {vehicle.formatted_plate} прив’язано.",
+            )
             return redirect("parking:dashboard")
     else:
         form = DriverRegistrationForm()
@@ -218,22 +272,139 @@ def logout_view(request):
 
 @login_required
 def dashboard_view(request):
-    """Driver PWA home (upgraded to full live session dashboard in Step 5)."""
+    """Main driver PWA screen with live active session timer and fee breakdown."""
     tariff = Tariff.get_active()
     driver_name, driver_initials = _driver_display_meta(request.user)
-    default_vehicle = request.user.vehicles.filter(is_default=True).first() or request.user.vehicles.first()
-    primary_plate = default_vehicle.formatted_plate if default_vehicle else "BC 1234 AA"
+    default_vehicle = (
+        request.user.vehicles.filter(is_default=True).first()
+        or request.user.vehicles.first()
+    )
+
+    active_session = _find_user_active_session(request.user)
+    fee = None
+    timer_hm = "00:00"
+    timer_s = "00"
+    in_exit_window = False
+    exit_window_remaining = 0
+    exit_window_mmss = "00:00"
+
+    if active_session:
+        now = timezone.now()
+        fee = active_session.calculate_fee_breakdown(now)
+        elapsed = fee["elapsed_seconds"]
+        hours = elapsed // 3600
+        minutes = (elapsed % 3600) // 60
+        seconds = elapsed % 60
+        timer_hm = f"{hours:02d}:{minutes:02d}"
+        timer_s = f"{seconds:02d}"
+
+        in_exit_window = active_session.has_valid_exit_window(now)
+        if in_exit_window:
+            exit_window_remaining = active_session.exit_window_remaining_seconds(now)
+            exit_window_mmss = (
+                f"{exit_window_remaining // 60:02d}:{exit_window_remaining % 60:02d}"
+            )
 
     return render(
         request,
-        "parking/shell_preview.html",
+        "parking/dashboard.html",
         {
+            "today_label": _format_uk_today_header(),
             "tariff": tariff,
             "driver_name": driver_name,
             "driver_initials": driver_initials,
-            "primary_plate": primary_plate,
+            "default_vehicle": default_vehicle,
+            "active_session": active_session,
+            "fee": fee,
+            "timer_hm": timer_hm,
+            "timer_s": timer_s,
+            "in_exit_window": in_exit_window,
+            "exit_window_remaining": exit_window_remaining,
+            "exit_window_mmss": exit_window_mmss,
             "show_bottom_nav": True,
             "active_tab": "dashboard",
             "active_area": "pwa",
         },
     )
+
+
+@login_required
+def active_session_api(request):
+    """JSON endpoint `GET /api/v1/pwa/sessions/active/` for live PWA session sync."""
+    session = _find_user_active_session(request.user)
+    if not session:
+        return JsonResponse({"active": False})
+
+    now = timezone.now()
+    fee = session.calculate_fee_breakdown(now)
+    return JsonResponse(
+        {
+            "active": True,
+            "session_id": session.id,
+            "plate": session.formatted_plate,
+            "status": session.status,
+            "entry_gate": session.entry_gate,
+            "entry_time": timezone.localtime(session.entry_time).strftime("%H:%M"),
+            "elapsed_seconds": fee["elapsed_seconds"],
+            "duration_min": fee["elapsed_seconds"] // 60,
+            "in_grace_period": fee["in_grace_period"],
+            "already_paid": str(fee["already_paid"]),
+            "amount": str(fee["amount_due"]),
+            "in_exit_window": session.has_valid_exit_window(now),
+            "exit_window_seconds": session.exit_window_remaining_seconds(now),
+        }
+    )
+
+
+@login_required
+@require_POST
+def demo_simulate_entry_view(request):
+    """Quick demo helper to simulate a fresh entry scan at Gate E-01 for the driver's car."""
+    vehicle = (
+        request.user.vehicles.filter(is_default=True).first()
+        or request.user.vehicles.first()
+    )
+    if not vehicle:
+        messages.error(request, "Спочатку додайте держномер авто у вкладці «Мої авто».")
+        return redirect("parking:dashboard")
+
+    now = timezone.now()
+    # Close any previous open demo session for this user so a fresh 00:00 timer starts cleanly
+    ParkingSession.objects.filter(
+        Q(user=request.user) | Q(plate_number=vehicle.plate_number),
+        status__in=ParkingSession.OPEN_STATUSES,
+    ).update(
+        status=ParkingSession.Status.CLOSED,
+        exit_time=now,
+        notes="Завершено при перезапуску демо-заїзду",
+    )
+
+    tariff = Tariff.get_active()
+    session = ParkingSession.objects.create(
+        plate_number=vehicle.plate_number,
+        user=request.user,
+        vehicle=vehicle,
+        tariff=tariff,
+        status=ParkingSession.Status.ACTIVE,
+        entry_gate="E-01",
+        anpr_confidence=Decimal("99.50"),
+        entry_time=now,
+    )
+    GateEvent.objects.create(
+        gate_id="E-01",
+        direction=GateEvent.Direction.ENTRY,
+        event_type=GateEvent.EventType.BARRIER_OPEN,
+        plate_number=vehicle.plate_number,
+        session=session,
+        message="Демо-в’їзд: ANPR 99.5% — шлагбаум відкрито",
+        created_at=now,
+    )
+
+    pref = NotificationPreference.objects.filter(user=request.user).first()
+    if pref is None or (pref.master_enabled and pref.on_session_start):
+        messages.info(
+            request,
+            f"Заїзд {vehicle.formatted_plate} зафіксовано! Перші {tariff.free_minutes} хв безкоштовно.",
+        )
+
+    return redirect("parking:dashboard")

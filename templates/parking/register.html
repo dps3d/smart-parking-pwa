@@ -14,7 +14,7 @@
 
   <div class="card-white-lg space-y-4">
     <p style="margin:0; font-size:0.78rem; color:var(--text-sub); line-height:1.5;">
-      Додайте свій номер авто одразу при реєстрації — якщо машина вже на паркінгу, активна сесія підтягнеться автоматично.
+      Вкажіть державні реєстраційні знаки вашого авто (ДСТУ 4278, напр. <span class="font-mono" style="font-weight:700; color:var(--text-main);">BC 1234 AA</span>). Якщо машина вже на паркінгу — сесія підтягнеться автоматично.
     </p>
 
     {% if form.non_field_errors %}
@@ -23,10 +23,10 @@
       </div>
     {% endif %}
 
-    <form method="post" action="{% url 'parking:register' %}" class="space-y-3">
+    <form id="register-form" method="post" action="{% url 'parking:register' %}" novalidate class="space-y-3">
       {% csrf_token %}
       <div>
-        <label class="input-label" for="{{ form.first_name.id_for_label }}">Ім’я</label>
+        <label class="input-label" for="{{ form.first_name.id_for_label }}">Ім’я *</label>
         {{ form.first_name }}
         {% if form.first_name.errors %}
           <p style="margin:0.25rem 0 0; font-size:0.73rem; color:var(--rose); font-weight:600;">{{ form.first_name.errors.0 }}</p>
@@ -34,7 +34,7 @@
       </div>
 
       <div>
-        <label class="input-label" for="{{ form.email.id_for_label }}">Email</label>
+        <label class="input-label" for="{{ form.email.id_for_label }}">Email *</label>
         {{ form.email }}
         {% if form.email.errors %}
           <p style="margin:0.25rem 0 0; font-size:0.73rem; color:var(--rose); font-weight:600;">{{ form.email.errors.0 }}</p>
@@ -42,7 +42,7 @@
       </div>
 
       <div>
-        <label class="input-label" for="{{ form.password.id_for_label }}">Пароль</label>
+        <label class="input-label" for="{{ form.password.id_for_label }}">Пароль * (мін. 8 симв., літери + цифри)</label>
         {{ form.password }}
         {% if form.password.errors %}
           <p style="margin:0.25rem 0 0; font-size:0.73rem; color:var(--rose); font-weight:600;">{{ form.password.errors.0 }}</p>
@@ -52,16 +52,11 @@
       <hr class="hr-light" />
 
       <div>
-        <label class="input-label" for="{{ form.plate_number.id_for_label }}">Держномер авто (необов’язково)</label>
+        <label class="input-label" for="{{ form.plate_number.id_for_label }}">Держномер авто * (регіон + 4 цифри + серія)</label>
         {{ form.plate_number }}
         {% if form.plate_number.errors %}
           <p style="margin:0.25rem 0 0; font-size:0.73rem; color:var(--rose); font-weight:600;">{{ form.plate_number.errors.0 }}</p>
         {% endif %}
-      </div>
-
-      <div>
-        <label class="input-label" for="{{ form.vehicle_label.id_for_label }}">Марка / опис авто (необов’язково)</label>
-        {{ form.vehicle_label }}
       </div>
 
       <div style="padding-top:0.35rem;">
@@ -70,6 +65,8 @@
         </button>
       </div>
     </form>
+
+    {% include "parking/includes/validation_panel.html" with form=form target_form_id="register-form" %}
 
     <hr class="hr-light" />
 

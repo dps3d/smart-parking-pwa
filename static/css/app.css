@@ -863,3 +863,142 @@ button, input, select, textarea {
   padding: 1.5rem;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35);
 }
+
+/* ==========================================================================
+   Dev / Defense Validation Inspector (active only when enabled in settings.py)
+   ========================================================================== */
+
+.val-box {
+  background: var(--bg-card);
+  border: 1px dashed var(--border-strong);
+  border-radius: 18px;
+  padding: 0.9rem 1rem;
+  font-size: 0.74rem;
+}
+
+.val-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.val-tag {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  padding: 0.14rem 0.42rem;
+  border-radius: 6px;
+  background: var(--bg-muted);
+  color: var(--text-main);
+  border: 1px solid var(--border-strong);
+}
+
+.val-title {
+  font-weight: 800;
+  font-size: 0.75rem;
+  color: var(--text-main);
+}
+
+.val-counter {
+  font-size: 0.69rem;
+  font-weight: 700;
+}
+
+.val-counter.ok, .val-status.ok {
+  color: var(--emerald);
+}
+
+.val-counter.warn {
+  color: var(--amber-text);
+}
+
+.val-status.fail {
+  color: var(--rose);
+}
+
+.val-group {
+  padding-top: 0.65rem;
+  margin-top: 0.65rem;
+  border-top: 1px solid var(--border-divider);
+}
+
+.val-header + .val-group {
+  margin-top: 0;
+  border-top: 0;
+}
+
+.val-field-name {
+  font-weight: 700;
+  font-size: 0.75rem;
+  color: var(--text-main);
+}
+
+.val-status {
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.val-meta {
+  margin: 0.25rem 0 0.35rem;
+  padding: 0.32rem 0.55rem;
+  border-radius: 8px;
+  background: var(--bg-muted);
+  color: var(--text-sub);
+  font-size: 0.68rem;
+}
+
+.val-rules {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.val-rules li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  line-height: 1.4;
+}
+
+.val-rules .rule-icon {
+  font-weight: 800;
+  width: 12px;
+  flex-shrink: 0;
+}
+
+.val-rules .rule-ok .rule-icon {
+  color: var(--emerald);
+}
+
+.val-rules .rule-ok .rule-label {
+  color: var(--text-sub);
+  font-weight: 600;
+}
+
+.val-rules .rule-ok .rule-detail {
+  color: var(--text-muted);
+}
+
+.val-rules .rule-fail {
+  background: var(--rose-soft);
+  padding: 0.25rem 0.45rem;
+  border-radius: 8px;
+}
+
+.val-rules .rule-fail .rule-icon,
+.val-rules .rule-fail .rule-label {
+  color: var(--rose);
+  font-weight: 700;
+}
+
+.val-rules .rule-fail .rule-detail {
+  color: var(--text-main);
+  font-weight: 600;
+}

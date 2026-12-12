@@ -3,14 +3,13 @@ import re
 import secrets
 from django.utils import timezone
 
-# Map Ukrainian/Cyrillic lookalike letters on license plates to Latin equivalents
+# Official Cyrillic -> Latin lookalike mapping for Ukrainian license plates (DSTU 4278)
 CYRILLIC_TO_LATIN = str.maketrans(
     {
         "А": "A",
         "В": "B",
         "Е": "E",
         "І": "I",
-        "Ї": "I",
         "К": "K",
         "М": "M",
         "Н": "H",
@@ -20,8 +19,16 @@ CYRILLIC_TO_LATIN = str.maketrans(
         "Т": "T",
         "У": "Y",
         "Х": "X",
+        "Д": "D",  # For Diia online registration series (DI, PD, ED, DC)
     }
 )
+
+
+def transliterate_plate_raw(raw_plate: str) -> str:
+    """Uppercase and transliterate allowed Cyrillic lookalikes without stripping invalid chars."""
+    if not raw_plate:
+        return ""
+    return raw_plate.strip().upper().translate(CYRILLIC_TO_LATIN)
 
 
 def normalize_plate(raw_plate: str) -> str:
@@ -31,7 +38,7 @@ def normalize_plate(raw_plate: str) -> str:
     """
     if not raw_plate:
         return ""
-    cleaned = raw_plate.strip().upper().translate(CYRILLIC_TO_LATIN)
+    cleaned = transliterate_plate_raw(raw_plate)
     return re.sub(r"[^A-Z0-9]", "", cleaned)[:16]
 
 

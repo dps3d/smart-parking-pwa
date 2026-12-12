@@ -1,0 +1,350 @@
+{% extends "base.html" %}
+
+{% block title %}Головна — Bosco Lviv Parking{% endblock %}
+
+{% block content %}
+<div class="screen-enter space-y-5">
+  <!-- Привітання -->
+  <div class="flex-between">
+    <div>
+      <p class="eyebrow">{{ today_label }}</p>
+      <h1 class="h1-title">Добрий день, {{ driver_name }}</h1>
+    </div>
+    <div class="avatar-circle" title="{{ request.user.email }}">{{ driver_initials }}</div>
+  </div>
+
+  {% if active_session %}
+    <!-- Головна темна картка активної сесії (1-в-1 за pwa.html) -->
+    <div
+      id="live-session-card"
+      class="card-dark-session space-y-4"
+      data-session-id="{{ active_session.id }}"
+      data-elapsed="{{ fee.elapsed_seconds }}"
+      data-hourly-rate="{{ active_session.tariff.hourly_rate }}"
+      data-free-minutes="{{ active_session.tariff.free_minutes }}"
+      data-daily-max="{{ active_session.tariff.daily_max|default:'' }}"
+      data-already-paid="{{ fee.already_paid }}"
+      data-exit-window="{{ exit_window_remaining }}"
+      data-in-exit-window="{% if in_exit_window %}1{% else %}0{% endif %}"
+    >
+      <!-- Статус + Держномер -->
+      <div class="flex-between">
+        {% if in_exit_window %}
+          <span class="badge-paid">
+            <span class="dot-pulse"></span> ОПЛАЧЕНО · ВИЇЗД
+          </span>
+        {% elif fee.in_grace_period %}
+          <span class="badge-active">
+            <span class="dot-pulse"></span> ПІЛЬГОВИЙ ЧАС
+          </span>
+        {% else %}
+          <span class="badge-active">
+            <span class="dot-pulse"></span> АКТИВНА СЕСІЯ
+          </span>
+        {% endif %}
+
+        {% include "parking/includes/plate_badge.html" with plate=active_session.formatted_plate %}
+      </div>
+
+      <!-- Локація -->
+      <div class="flex-row" style="gap:0.375rem; color:#94A3B8; font-size:0.75rem; font-weight:500;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
+        </svg>
+        <span>{{ active_session.location_name }}</span>
+      </div>
+
+      <!-- Живий таймер HH:MM:SS -->
+      <div>
+        <div id="live-timer-display" class="font-mono tabular-nums" style="font-size:2.9rem; font-weight:700; line-height:1; letter-spacing:-0.03em;">
+          <span id="timer-hm" style="color:#FFFFFF;">{{ timer_hm }}</span><span id="timer-sec" style="color:#64748B;">:{{ timer_s }}</span>
+        </div>
+        <p style="margin:0.5rem 0 0; font-size:0.75rem; color:#94A3B8;">
+          {% if in_exit_window %}
+            Вікно на виїзд: <span id="exit-window-timer" class="font-mono tabular-nums" style="color:#FBBF24; font-weight:700;">{{ exit_window_mmss }}</span>
+          {% else %}
+            Тривалість паркування
+          {% endif %}
+        </p>
+      </div>
+
+      <hr class="hr-dark" />
+
+      <!-- Вартість та Час в'їзду -->
+      <div class="grid-2">
+        <div>
+          <p style="margin:0; font-size:10px; font-weight:700; letter-spacing:0.06em; color:#94A3B8; text-transform:uppercase;">ПОТОЧНА ВАРТІСТЬ</p>
+          <p id="live-fee-display" class="font-mono tabular-nums" style="margin:0.2rem 0 0; font-size:1.4rem; font-weight:700; color:#FFFFFF;">
+            ₴{{ fee.amount_due }}
+          </p>
+          <p style="margin:0.15rem 0 0; font-size:11px; color:#94A3B8;">
+            ₴{{ active_session.tariff.hourly_rate|floatformat:0 }} / год · {{ active_session.tariff.free_minutes }} хв безкоштовно
+          </p>
+        </div>
+        <div>
+          <p style="margin:0; font-size:10px; font-weight:700; letter-spacing:0.06em; color:#94A3B8; text-transform:uppercase;">ЧАС В’ЇЗДУ</p>
+          <p class="font-mono tabular-nums" style="margin:0.2rem 0 0; font-size:1.4rem; font-weight:700; color:#FFFFFF;">
+            {{ active_session.entry_time|date:"H:i" }}
+          </p>
+          <p style="margin:0.15rem 0 0; font-size:11px; color:#94A3B8;">
+            Ворота {{ active_session.entry_gate }} · авторозпізнавання
+          </p>
+        </div>
+      </div>
+
+      <!-- ANPR статус -->
+      <div class="dark-subbox flex-between">
+        <div class="flex-row" style="min-width:0;">
+          <div style="width:44px; height:44px; border-radius:12px; background:#1E293B; border:1px solid #334155; color:#60A5FA; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 17H3v-4l2-5h9l2 5v4h-2" />
+              <circle cx="7" cy="17" r="2" />
+              <circle cx="13" cy="17" r="2" />
+              <path d="M9 17h2" />
+              <path d="M19 19V9" />
+              <path d="M16 11l5-5" stroke="#34D399" />
+            </svg>
+          </div>
+          <div style="min-width:0;">
+            <div class="flex-row" style="gap:0.375rem;">
+              <span style="width:6px; height:6px; border-radius:999px; background:#34D399; flex-shrink:0;"></span>
+              <p style="margin:0; font-size:0.75rem; font-weight:700; color:#FFFFFF;">В’їзд · Ворота {{ active_session.entry_gate }}</p>
+            </div>
+            <p class="font-mono" style="margin:0.15rem 0 0; font-size:11px; color:#94A3B8;">
+              {{ active_session.entry_time|date:"d.m.y · H:i:s" }}
+            </p>
+          </div>
+        </div>
+
+        <span class="font-mono" style="padding:0.25rem 0.625rem; border-radius:8px; background:#1E293B; border:1px solid #334155; font-size:11px; font-weight:700; color:#34D399; flex-shrink:0;">
+          ANPR · {{ active_session.anpr_confidence|floatformat:1 }}%
+        </span>
+      </div>
+    </div>
+
+    {% if in_exit_window %}
+      <!-- Вікно вільного виїзду активне -->
+      <div class="card-subtle space-y-2" style="border-color:#10B981;">
+        <p style="margin:0; font-size:0.82rem; font-weight:700; color:var(--emerald);">
+          ✓ Сесію оплачено — виїзд відкрито автоматично
+        </p>
+        <p style="margin:0; font-size:0.75rem; color:var(--text-sub); line-height:1.5;">
+          Під’їжджайте до виїзних воріт X-01 протягом {{ active_session.tariff.exit_window_minutes }} хвилин — камера розпізнає <span class="font-mono" style="font-weight:700; color:var(--text-main);">{{ active_session.formatted_plate }}</span> і підніме шлагбаум без зупинки.
+        </p>
+      </div>
+    {% else %}
+      <!-- Вибір способу оплати (3 кнопки як у pwa.html) -->
+      <div class="grid-3" id="pay-methods-grid">
+        <button type="button" class="pay-method-btn selected" data-pay-method="apple">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.67-.81 1.12-1.94 1-3.07-.96.04-2.13.64-2.82 1.45-.61.7-.15 1.86-1.02 2.96 1.08.08 2.17-.53 2.84-1.34z"/></svg>
+          <span>Pay</span>
+        </button>
+        <button type="button" class="pay-method-btn" data-pay-method="google">
+          <span style="color:#2563EB; font-weight:800;">G</span>
+          <span>Pay</span>
+        </button>
+        <button type="button" class="pay-method-btn" data-pay-method="card">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>
+          </svg>
+          <span class="font-mono">•• 4242</span>
+        </button>
+      </div>
+
+      <!-- Головна синя кнопка оплати -->
+      <button
+        type="button"
+        id="dashboard-pay-btn"
+        class="btn-blue"
+        onclick="window.showToast('Платіжний модуль буде підключено у Кроці 7', 'blue')"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+        </svg>
+        <span id="pay-cta-label">
+          {% if fee.in_grace_period %}
+            Пільговий час (₴0.00 — вільний виїзд)
+          {% else %}
+            Оплатити ₴{{ fee.amount_due }} та виїхати
+          {% endif %}
+        </span>
+      </button>
+
+      <p style="margin:0; text-align:center; font-size:0.75rem; color:var(--text-sub); line-height:1.5; padding:0 0.5rem;">
+        Оплатіть заздалегідь і отримайте {{ active_session.tariff.exit_window_minutes }} хвилин на виїзд. Без талонів і зупинок.
+      </p>
+    {% endif %}
+
+    <!-- Швидке демо-скидання заїзду з 00:00 для показу викладачам -->
+    <div class="flex-between" style="padding:0 0.25rem;">
+      <span style="font-size:0.72rem; color:var(--text-muted);">Демо-керування сесією:</span>
+      <form method="post" action="{% url 'parking:demo_simulate_entry' %}" style="margin:0;">
+        {% csrf_token %}
+        <button type="submit" class="tool-chip">+ Новий заїзд з 00:00</button>
+      </form>
+    </div>
+
+  {% else %}
+    <!-- Стан: Активної сесії немає (авто поза паркінгом) -->
+    <div class="card-dark-session space-y-4">
+      <div class="flex-between">
+        <span class="font-mono" style="padding:0.25rem 0.7rem; border-radius:999px; background:#1E293B; color:#94A3B8; font-size:0.68rem; font-weight:700;">
+          ПОЗА ПАРКІНГОМ
+        </span>
+        {% if default_vehicle %}
+          {% include "parking/includes/plate_badge.html" with plate=default_vehicle.formatted_plate %}
+        {% endif %}
+      </div>
+
+      <div>
+        <h2 style="margin:0; font-size:1.25rem; font-weight:800; color:#FFFFFF;">Активної сесії немає</h2>
+        <p style="margin:0.4rem 0 0; font-size:0.78rem; color:#94A3B8; line-height:1.55;">
+          Коли ваш автомобіль під’їде до в’їзного шлагбаума E-01 у «{{ parking_location }}», камера автоматично зчитає номер і запустить таймер стоянки.
+        </p>
+      </div>
+
+      <hr class="hr-dark" />
+
+      <div class="grid-2">
+        <div>
+          <p style="margin:0; font-size:10px; font-weight:700; color:#94A3B8; text-transform:uppercase;">ТАРИФ ПАРКІНГУ</p>
+          <p class="font-mono" style="margin:0.2rem 0 0; font-size:1.2rem; font-weight:700; color:#FFFFFF;">₴{{ tariff.hourly_rate|floatformat:0 }} / год</p>
+        </div>
+        <div>
+          <p style="margin:0; font-size:10px; font-weight:700; color:#94A3B8; text-transform:uppercase;">БЕЗКОШТОВНО</p>
+          <p class="font-mono" style="margin:0.2rem 0 0; font-size:1.2rem; font-weight:700; color:#34D399;">Перші {{ tariff.free_minutes }} хв</p>
+        </div>
+      </div>
+
+      {% if default_vehicle %}
+        <form method="post" action="{% url 'parking:demo_simulate_entry' %}">
+          {% csrf_token %}
+          <button type="submit" class="btn-blue" style="height:48px;">
+            + Зімітувати заїзд {{ default_vehicle.formatted_plate }} (Ворота E-01)
+          </button>
+        </form>
+      {% else %}
+        <a href="/vehicles/" class="btn-blue" style="height:48px;">
+          Прив’язати держномер авто
+        </a>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <!-- Нижня інформаційна картка -->
+  <div class="card-subtle flex-row" style="align-items:flex-start; gap:0.875rem;">
+    <div style="width:40px; height:40px; border-radius:12px; background:var(--bg-muted); color:var(--text-sub); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="8" y1="12" x2="16" y2="12"/>
+      </svg>
+    </div>
+    <p style="margin:0; font-size:0.75rem; color:var(--text-sub); line-height:1.55;">
+      <strong style="color:var(--text-main); font-weight:600;">Безталонний проїзд за номером.</strong> Камери зчитують {% if active_session %}<span class="font-mono" style="font-weight:600; color:var(--text-main);">{{ active_session.formatted_plate }}</span>{% elif default_vehicle %}<span class="font-mono" style="font-weight:600; color:var(--text-main);">{{ default_vehicle.formatted_plate }}</span>{% else %}ваш номер{% endif %} на в’їзді та виїзді — сканувати QR-коди чи діставати телефон біля шлагбаума не потрібно.
+    </p>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  // Payment method selector buttons
+  const methodBtns = document.querySelectorAll('[data-pay-method]');
+  const hiddenMethod = document.getElementById('selected-pay-method-input');
+  methodBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      methodBtns.forEach((b) => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      if (hiddenMethod) {
+        hiddenMethod.value = btn.getAttribute('data-pay-method');
+      }
+    });
+  });
+
+  // Live 1-second session timer & live tariff fee calculator
+  const card = document.getElementById('live-session-card');
+  if (!card) return;
+
+  let elapsed = parseInt(card.getAttribute('data-elapsed') || '0', 10);
+  const hourlyRate = parseFloat(card.getAttribute('data-hourly-rate') || '40');
+  const freeMinutes = parseInt(card.getAttribute('data-free-minutes') || '15', 10);
+  const dailyMaxRaw = card.getAttribute('data-daily-max');
+  const dailyMax = dailyMaxRaw ? parseFloat(dailyMaxRaw) : null;
+  let alreadyPaid = parseFloat(card.getAttribute('data-already-paid') || '0');
+  let exitWindowSec = parseInt(card.getAttribute('data-exit-window') || '0', 10);
+  let inExitWindow = card.getAttribute('data-in-exit-window') === '1';
+
+  const hmEl = document.getElementById('timer-hm');
+  const secEl = document.getElementById('timer-sec');
+  const feeEl = document.getElementById('live-fee-display');
+  const ctaEl = document.getElementById('pay-cta-label');
+  const exitWinEl = document.getElementById('exit-window-timer');
+
+  function pad2(n) {
+    return String(Math.max(0, Math.floor(n))).padStart(2, '0');
+  }
+
+  function computeLiveDue(sec) {
+    if (inExitWindow && exitWindowSec > 0) return { due: 0, inGrace: false };
+    const freeSec = freeMinutes * 60;
+    if (sec <= freeSec) return { due: 0, inGrace: true };
+    const billable = sec - freeSec;
+    let net = (billable / 3600) * hourlyRate;
+    if (dailyMax !== null && !Number.isNaN(dailyMax) && net > dailyMax) {
+      net = dailyMax;
+    }
+    const due = Math.max(0, net - alreadyPaid);
+    return { due, inGrace: false };
+  }
+
+  function tick() {
+    elapsed += 1;
+    if (inExitWindow && exitWindowSec > 0) {
+      exitWindowSec -= 1;
+      if (exitWindowSec === 0) {
+        inExitWindow = false;
+      }
+    }
+
+    const h = Math.floor(elapsed / 3600);
+    const m = Math.floor((elapsed % 3600) / 60);
+    const s = elapsed % 60;
+
+    if (hmEl) hmEl.textContent = `${pad2(h)}:${pad2(m)}`;
+    if (secEl) secEl.textContent = `:${pad2(s)}`;
+
+    if (exitWinEl && inExitWindow) {
+      exitWinEl.textContent = `${pad2(Math.floor(exitWindowSec / 60))}:${pad2(exitWindowSec % 60)}`;
+    }
+
+    const { due, inGrace } = computeLiveDue(elapsed);
+    const dueStr = due.toFixed(2);
+    if (feeEl) feeEl.textContent = `₴${dueStr}`;
+    if (ctaEl) {
+      ctaEl.textContent = inGrace
+        ? 'Пільговий час (₴0.00 — вільний виїзд)'
+        : `Оплатити ₴${dueStr} та виїхати`;
+    }
+  }
+
+  setInterval(tick, 1000);
+
+  // Background sync with backend every 15s (e.g. if gate closed session in simulator/dispatcher)
+  setInterval(() => {
+    fetch('/api/v1/pwa/sessions/active/', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data) return;
+        const currentId = parseInt(card.getAttribute('data-session-id'), 10);
+        if (!data.active || data.session_id !== currentId) {
+          window.location.reload();
+          return;
+        }
+        elapsed = data.elapsed_seconds;
+        alreadyPaid = parseFloat(data.already_paid || '0');
+      })
+      .catch(() => {});
+  }, 15000);
+})();
+</script>
+{% endblock %}

@@ -20,7 +20,7 @@
       {% include "parking/includes/plate_badge.html" with plate="BC 1234 AA" %}
     </div>
     <p style="margin:0; font-size:0.78rem; color:#94A3B8; line-height:1.5;">
-      Миттєвий вхід у готовий профіль водія <strong style="color:#FFF;">Олега Коваля</strong> з активною паркувальною сесією, прив’язаними авто та історією квитанцій.
+      Миттєвий вхід у готовий профіль водія <strong style="color:#FFF;">Олега Коваля</strong> з активною паркувальною сесією, прив’язаними номерами авто та історією квитанцій.
     </p>
     <form method="post" action="{% url 'parking:demo_login' %}">
       {% csrf_token %}
@@ -45,13 +45,13 @@
       </div>
     {% endif %}
 
-    <form method="post" action="{% url 'parking:login' %}" class="space-y-3">
+    <form id="login-form" method="post" action="{% url 'parking:login' %}" novalidate class="space-y-3">
       {% csrf_token %}
       {% if next_url %}
         <input type="hidden" name="next" value="{{ next_url }}" />
       {% endif %}
       <div>
-        <label class="input-label" for="{{ form.email.id_for_label }}">Email</label>
+        <label class="input-label" for="{{ form.email.id_for_label }}">Email *</label>
         {{ form.email }}
         {% if form.email.errors %}
           <p style="margin:0.25rem 0 0; font-size:0.73rem; color:var(--rose); font-weight:600;">{{ form.email.errors.0 }}</p>
@@ -59,7 +59,7 @@
       </div>
 
       <div>
-        <label class="input-label" for="{{ form.password.id_for_label }}">Пароль</label>
+        <label class="input-label" for="{{ form.password.id_for_label }}">Пароль *</label>
         {{ form.password }}
         {% if form.password.errors %}
           <p style="margin:0.25rem 0 0; font-size:0.73rem; color:var(--rose); font-weight:600;">{{ form.password.errors.0 }}</p>
@@ -72,6 +72,8 @@
         </button>
       </div>
     </form>
+
+    {% include "parking/includes/validation_panel.html" with form=form target_form_id="login-form" %}
 
     <hr class="hr-light" />
 

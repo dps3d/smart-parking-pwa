@@ -81,7 +81,7 @@ class Vehicle(models.Model):
         "Держномер (нормалізований)", max_length=16, db_index=True
     )
     label = models.CharField(
-        "Марка / опис авто", max_length=80, blank=True, default="Моє авто"
+        "Примітка (необов’язково)", max_length=80, blank=True, default=""
     )
     is_default = models.BooleanField("Основне авто", default=False)
     created_at = models.DateTimeField("Додано", auto_now_add=True)
@@ -105,8 +105,14 @@ class Vehicle(models.Model):
     def formatted_plate(self) -> str:
         return format_plate(self.plate_number)
 
+    @property
+    def region_name(self) -> str:
+        from .validators import UA_REGION_CODES
+
+        return UA_REGION_CODES.get(self.plate_number[:2], "")
+
     def __str__(self) -> str:
-        return f"{self.formatted_plate} ({self.label})"
+        return self.formatted_plate
 
 
 class NotificationPreference(models.Model):

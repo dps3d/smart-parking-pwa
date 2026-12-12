@@ -1,0 +1,37 @@
+{% if validation_inspector_enabled %}
+<div class="val-box" data-live-inspector="{{ target_form_id }}" {% if form and form.validation_reports %}data-has-server-report="1"{% endif %}>
+  {% if form and form.validation_reports %}
+    <div class="val-header">
+      <div class="flex-row" style="gap:0.4rem;">
+        <span class="val-tag">POST</span>
+        <span class="val-title">Серверна перевірка полів (Django)</span>
+      </div>
+      <span class="font-mono val-counter warn">Детальний звіт</span>
+    </div>
+    {% for rep in form.validation_reports %}
+      <div class="val-group">
+        <div class="flex-between">
+          <span class="val-field-name">{{ rep.field_label }}</span>
+          <span class="font-mono val-status {% if rep.valid %}ok{% else %}fail{% endif %}">
+            {% if rep.valid %}✓ OK{% else %}✕ НЕ ПРОХОДИТЬ{% endif %}
+          </span>
+        </div>
+        {% if rep.region_name %}
+          <p class="font-mono val-meta">Нормалізація: {{ rep.normalized }} · Регіон: {{ rep.region_code }} ({{ rep.region_name }})</p>
+        {% endif %}
+        <ul class="val-rules">
+          {% for rule in rep.rules %}
+            <li class="{% if rule.passed %}rule-ok{% else %}rule-fail{% endif %}">
+              <span class="rule-icon font-mono">{% if rule.passed %}✓{% else %}✕{% endif %}</span>
+              <div>
+                <span class="rule-label">{{ rule.label }}:</span>
+                <span class="rule-detail">{{ rule.detail }}</span>
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endfor %}
+  {% endif %}
+</div>
+{% endif %}
