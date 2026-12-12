@@ -309,3 +309,73 @@ class VehicleGarageAndNotificationTests(TestCase):
         prefs2 = resp2.json()["prefs"]
         self.assertTrue(prefs2["master_enabled"])
         self.assertTrue(prefs2["on_grace_ending"])
+
+
+
+class PaymentHubAndPdfReceiptTests(TestCase):
+    def setUp(self):
+        self.client.post(reverse("parking:demo_login"))
+        self.user = User.objects.get(email="oleg@bosco.lviv.ua")
+        self.session = ParkingSession.objects.filter(
+            user=self.user, status=ParkingSession.Status.ACTIVE
+        ).first()
+
+    def test_apple_pay_settles_session_and_generates_valid_pdf_receipt(self):
+        resp = self.client.post(
+            reverse("parking:pay_session", args=[self.session.id]),
+            {"method": "apple"},
+        )
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, ParkingSession.Status.PAID)
+        self.assertTrue(self.session.has_valid_exit_window())
+
+        payment = self.session.payments.first()
+        self.assertIsNotNone(payment)
+        self.assertEqual(payment.provider_label, "Apple Pay")
+        self.assertRedirects(
+            resp, reverse("parking:payment_success", args=[payment.receipt_number])
+        )
+
+        success_page = self.client.get(
+            reverse("parking:payment_success", args=[payment.receipt_number])
+        )
+        self.assertEqual(success_page.status_code, 200)
+        self.assertContains(success_page, "Виїзд дозволено")
+        self.assertContains(success_page, payment.receipt_number)
+
+        pdf_resp = self.client.get(
+            reverse("parking:receipt_pdf", args=[payment.receipt_number])
+        )
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
+        self.assertTrue(pdf_resp.content.startswith(b"%PDF-"))
+        self.assertGreater(len(pdf_resp.content), 1000)
+
+    def test_card_payment_enforces_luhn_validation(self):
+        bad_resp = self.client.post(
+            reverse("parking:pay_session", args=[self.session.id]),
+            {
+                "method": "card",
+                "card_number": "4149 4991 0824 4242",  # fails Luhn
+                "card_expiry": "08/29",
+                "card_cvv": "842",
+            },
+        )
+        self.assertEqual(bad_resp.status_code, 200)
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, ParkingSession.Status.ACTIVE)
+
+        good_resp = self.client.post(
+            reverse("parking:pay_session", args=[self.session.id]),
+            {
+                "method": "card",
+                "card_number": "4149 4991 0824 4243",  # passes Luhn
+                "card_expiry": "08/29",
+                "card_cvv": "842",
+            },
+        )
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, ParkingSession.Status.PAID)
+        payment = self.session.payments.first()
+        self.assertEqual(payment.provider_label, "Картка •• 4243")
+        self.assertEqual(good_resp.status_code, 302)

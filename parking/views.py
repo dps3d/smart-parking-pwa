@@ -6,15 +6,18 @@ from django.contrib.auth import get_user_model, login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.management import call_command
 from django.db.models import Q
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from .forms import AddVehicleForm, DriverLoginForm, DriverRegistrationForm
-from .models import GateEvent, NotificationPreference, ParkingSession, Tariff, Vehicle
+from .forms import AddVehicleForm, CheckoutPaymentForm, DriverLoginForm, DriverRegistrationForm
+from .models import GateEvent, NotificationPreference, ParkingSession, Payment, Tariff, Vehicle
+from .pdf_receipt import build_receipt_pdf_bytes
+from .services import settle_session_payment
+from .utils import format_duration_uk
 
 User = get_user_model()
 
@@ -315,6 +318,8 @@ def dashboard_view(request):
             "driver_initials": driver_initials,
             "default_vehicle": default_vehicle,
             "active_session": active_session,
+            "last_payment": active_session.payments.first() if active_session else None,
+            "pay_form": CheckoutPaymentForm(),
             "fee": fee,
             "timer_hm": timer_hm,
             "timer_s": timer_s,
@@ -531,3 +536,112 @@ def vehicle_toggle_notification_view(request):
 
     messages.info(request, "Налаштування сповіщень оновлено.")
     return redirect("parking:vehicles")
+
+
+
+@login_required
+@require_POST
+def pay_session_view(request, session_id: int):
+    """Settle driver's active parking session via mock Payment Hub and open exit window."""
+    user_plates = list(request.user.vehicles.values_list("plate_number", flat=True))
+    session = get_object_or_404(
+        ParkingSession.objects.select_related("tariff"),
+        Q(user=request.user) | Q(plate_number__in=user_plates),
+        id=session_id,
+    )
+
+    if not session.is_open:
+        messages.info(request, "Цю паркувальну сесію вже завершено.")
+        return redirect("parking:dashboard")
+
+    if session.has_valid_exit_window():
+        existing_payment = session.payments.first()
+        if existing_payment:
+            return redirect("parking:payment_success", receipt_number=existing_payment.receipt_number)
+        return redirect("parking:dashboard")
+
+    pay_form = CheckoutPaymentForm(request.POST)
+    if not pay_form.is_valid():
+        # Re-render dashboard with validation inspector errors open on card form
+        tariff = Tariff.get_active()
+        driver_name, driver_initials = _driver_display_meta(request.user)
+        default_vehicle = (
+            request.user.vehicles.filter(is_default=True).first()
+            or request.user.vehicles.first()
+        )
+        now = timezone.now()
+        fee = session.calculate_fee_breakdown(now)
+        elapsed = fee["elapsed_seconds"]
+        return render(
+            request,
+            "parking/dashboard.html",
+            {
+                "today_label": _format_uk_today_header(),
+                "tariff": tariff,
+                "driver_name": driver_name,
+                "driver_initials": driver_initials,
+                "default_vehicle": default_vehicle,
+                "active_session": session,
+                "last_payment": session.payments.first(),
+                "pay_form": pay_form,
+                "fee": fee,
+                "timer_hm": f"{elapsed // 3600:02d}:{(elapsed % 3600) // 60:02d}",
+                "timer_s": f"{elapsed % 60:02d}",
+                "in_exit_window": False,
+                "exit_window_remaining": 0,
+                "exit_window_mmss": "00:00",
+                "show_bottom_nav": True,
+                "active_tab": "dashboard",
+                "active_area": "pwa",
+            },
+        )
+
+    payment = settle_session_payment(
+        session=session,
+        channel=Payment.Channel.PWA,
+        method_key=pay_form.cleaned_data["method"],
+        card_last4=pay_form.cleaned_data.get("card_last4") or "4243",
+    )
+    messages.success(request, f"Оплату підтверджено! Квитанція #{payment.receipt_number}")
+    return redirect("parking:payment_success", receipt_number=payment.receipt_number)
+
+
+def payment_success_view(request, receipt_number: str):
+    """Payment confirmation & barrier opening timeline screen (works for both PWA and Guest QR)."""
+    payment = get_object_or_404(
+        Payment.objects.select_related("session", "session__tariff"),
+        receipt_number=receipt_number,
+    )
+    session = payment.session
+    is_guest_flow = (
+        request.GET.get("flow") == "guest"
+        or payment.channel == Payment.Channel.QR_PWA
+    )
+    end_ref = session.exit_time or payment.created_at
+    duration_sec = max(0, int((end_ref - session.entry_time).total_seconds()))
+
+    return render(
+        request,
+        "parking/payment_success.html",
+        {
+            "payment": payment,
+            "session": session,
+            "exit_gate": session.exit_gate or "X-01",
+            "duration_text": format_duration_uk(duration_sec),
+            "is_guest_flow": is_guest_flow,
+            "show_bottom_nav": False,
+            "active_area": "guest" if is_guest_flow else "pwa",
+        },
+    )
+
+
+def receipt_pdf_view(request, receipt_number: str):
+    """Generate and stream downloadable PDF parking receipt."""
+    payment = get_object_or_404(
+        Payment.objects.select_related("session", "session__tariff"),
+        receipt_number=receipt_number,
+    )
+    pdf_bytes = build_receipt_pdf_bytes(payment)
+    response = HttpResponse(pdf_bytes, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="receipt-{payment.receipt_number}.pdf"'
+    return response

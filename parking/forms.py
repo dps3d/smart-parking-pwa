@@ -3,6 +3,7 @@ from django import forms
 from django.contrib.auth import authenticate, get_user_model
 
 from .validators import (
+    validate_card_payment_detailed,
     validate_email_detailed,
     validate_first_name_detailed,
     validate_password_detailed,
@@ -290,5 +291,87 @@ class AddVehicleForm(forms.Form):
             self.add_error("plate_number", plate_rep["errors"][0])
         else:
             cleaned["plate_number"] = plate_rep["normalized"]
+
+        return cleaned
+
+
+
+class CheckoutPaymentForm(forms.Form):
+    """Validates Apple Pay / Google Pay / Bank Card (with Luhn checksum when method='card')."""
+
+    ALLOWED_METHODS = ("apple", "google", "card")
+
+    method = forms.CharField(required=False, initial="apple")
+    card_number = forms.CharField(
+        label="Номер картки",
+        required=False,
+        max_length=23,
+        initial="4149 4991 0824 4243",
+        widget=forms.TextInput(
+            attrs={
+                "class": "input-field font-mono",
+                "placeholder": "4149 4991 0824 4243",
+                "data-validate": "card_number",
+                "inputmode": "numeric",
+            }
+        ),
+    )
+    card_expiry = forms.CharField(
+        label="Термін дії",
+        required=False,
+        max_length=5,
+        initial="08/29",
+        widget=forms.TextInput(
+            attrs={
+                "class": "input-field font-mono",
+                "placeholder": "08/29",
+                "data-validate": "card_expiry",
+            }
+        ),
+    )
+    card_cvv = forms.CharField(
+        label="CVV2",
+        required=False,
+        max_length=3,
+        initial="842",
+        widget=forms.PasswordInput(
+            render_value=True,
+            attrs={
+                "class": "input-field font-mono",
+                "placeholder": "842",
+                "maxlength": "3",
+                "data-validate": "card_cvv",
+                "inputmode": "numeric",
+            },
+        ),
+    )
+
+    def __init__(self, *args, **kwargs):
+        self.validation_reports = []
+        super().__init__(*args, **kwargs)
+
+    def clean(self):
+        cleaned = super().clean()
+        method = (cleaned.get("method") or "apple").strip().lower()
+        if method not in self.ALLOWED_METHODS:
+            self.add_error("method", "Невідомий спосіб оплати.")
+            return cleaned
+
+        cleaned["method"] = method
+
+        if method == "card":
+            card_rep = validate_card_payment_detailed(
+                cleaned.get("card_number") or "",
+                cleaned.get("card_expiry") or "",
+                cleaned.get("card_cvv") or "",
+            )
+            self.validation_reports = [card_rep]
+            if not card_rep["valid"]:
+                self.add_error("card_number", card_rep["errors"][0])
+            else:
+                digits = "".join(ch for ch in (cleaned.get("card_number") or "") if ch.isdigit())
+                cleaned["card_last4"] = digits[-4:]
+        else:
+            cleaned["card_last4"] = ""
 
         return cleaned

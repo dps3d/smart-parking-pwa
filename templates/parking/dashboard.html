@@ -131,44 +131,75 @@
         <p style="margin:0; font-size:0.75rem; color:var(--text-sub); line-height:1.5;">
           Під’їжджайте до виїзних воріт X-01 протягом {{ active_session.tariff.exit_window_minutes }} хвилин — камера розпізнає <span class="font-mono" style="font-weight:700; color:var(--text-main);">{{ active_session.formatted_plate }}</span> і підніме шлагбаум без зупинки.
         </p>
+        {% if last_payment %}
+          <div style="padding-top:0.25rem;">
+            <a href="{% url 'parking:receipt_pdf' last_payment.receipt_number %}" style="font-size:0.75rem; font-weight:700; color:var(--brand-blue);">
+              ↓ Завантажити квитанцію #{{ last_payment.receipt_number }} (PDF)
+            </a>
+          </div>
+        {% endif %}
       </div>
     {% else %}
-      <!-- Вибір способу оплати (3 кнопки як у pwa.html) -->
-      <div class="grid-3" id="pay-methods-grid">
-        <button type="button" class="pay-method-btn selected" data-pay-method="apple">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.67-.81 1.12-1.94 1-3.07-.96.04-2.13.64-2.82 1.45-.61.7-.15 1.86-1.02 2.96 1.08.08 2.17-.53 2.84-1.34z"/></svg>
-          <span>Pay</span>
-        </button>
-        <button type="button" class="pay-method-btn" data-pay-method="google">
-          <span style="color:#2563EB; font-weight:800;">G</span>
-          <span>Pay</span>
-        </button>
-        <button type="button" class="pay-method-btn" data-pay-method="card">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>
-          </svg>
-          <span class="font-mono">•• 4242</span>
-        </button>
-      </div>
+      <form id="dashboard-pay-form" method="post" action="{% url 'parking:pay_session' active_session.id %}" novalidate class="space-y-3">
+        {% csrf_token %}
+        <input type="hidden" name="method" id="selected-pay-method-input" value="{{ pay_form.method.value|default:'apple' }}" />
 
-      <!-- Головна синя кнопка оплати -->
-      <button
-        type="button"
-        id="dashboard-pay-btn"
-        class="btn-blue"
-        onclick="window.showToast('Платіжний модуль буде підключено у Кроці 7', 'blue')"
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-        </svg>
-        <span id="pay-cta-label">
-          {% if fee.in_grace_period %}
-            Пільговий час (₴0.00 — вільний виїзд)
-          {% else %}
-            Оплатити ₴{{ fee.amount_due }} та виїхати
+        <!-- Вибір способу оплати (3 кнопки як у pwa.html) -->
+        <div class="grid-3" id="pay-methods-grid">
+          <button type="button" class="pay-method-btn {% if pay_form.method.value != 'google' and pay_form.method.value != 'card' %}selected{% endif %}" data-pay-method="apple">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.67-.81 1.12-1.94 1-3.07-.96.04-2.13.64-2.82 1.45-.61.7-.15 1.86-1.02 2.96 1.08.08 2.17-.53 2.84-1.34z"/></svg>
+            <span>Pay</span>
+          </button>
+          <button type="button" class="pay-method-btn {% if pay_form.method.value == 'google' %}selected{% endif %}" data-pay-method="google">
+            <span style="color:#2563EB; font-weight:800;">G</span>
+            <span>Pay</span>
+          </button>
+          <button type="button" class="pay-method-btn {% if pay_form.method.value == 'card' %}selected{% endif %}" data-pay-method="card">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>
+            </svg>
+            <span class="font-mono">•• 4243</span>
+          </button>
+        </div>
+
+        <!-- Форма банківської картки (показується при виборі картки, перевіряється за Луном) -->
+        <div id="card-fields-box" class="card-subtle space-y-3" {% if pay_form.method.value != 'card' %}hidden{% endif %}>
+          <div>
+            <label class="input-label" for="{{ pay_form.card_number.id_for_label }}">Номер картки (алгоритм Луна)</label>
+            {{ pay_form.card_number }}
+          </div>
+          <div class="grid-2">
+            <div>
+              <label class="input-label" for="{{ pay_form.card_expiry.id_for_label }}">Термін дії (MM/YY)</label>
+              {{ pay_form.card_expiry }}
+            </div>
+            <div>
+              <label class="input-label" for="{{ pay_form.card_cvv.id_for_label }}">CVV2</label>
+              {{ pay_form.card_cvv }}
+            </div>
+          </div>
+          {% if pay_form.errors %}
+            <p style="margin:0; font-size:0.73rem; color:var(--rose); font-weight:600;">
+              {% for field, errs in pay_form.errors.items %}{{ errs.0 }} {% endfor %}
+            </p>
           {% endif %}
-        </span>
-      </button>
+          {% include "parking/includes/validation_panel.html" with form=pay_form target_form_id="dashboard-pay-form" %}
+        </div>
+
+        <!-- Головна синя кнопка оплати -->
+        <button type="submit" id="dashboard-pay-btn" class="btn-blue">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+          </svg>
+          <span id="pay-cta-label">
+            {% if fee.in_grace_period %}
+              Підтвердити виїзд у пільговий час (₴0.00)
+            {% else %}
+              Оплатити ₴{{ fee.amount_due }} та виїхати
+            {% endif %}
+          </span>
+        </button>
+      </form>
 
       <p style="margin:0; text-align:center; font-size:0.75rem; color:var(--text-sub); line-height:1.5; padding:0 0.5rem;">
         Оплатіть заздалегідь і отримайте {{ active_session.tariff.exit_window_minutes }} хвилин на виїзд. Без талонів і зупинок.
@@ -251,12 +282,18 @@
   // Payment method selector buttons
   const methodBtns = document.querySelectorAll('[data-pay-method]');
   const hiddenMethod = document.getElementById('selected-pay-method-input');
+  const cardBox = document.getElementById('card-fields-box');
   methodBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       methodBtns.forEach((b) => b.classList.remove('selected'));
       btn.classList.add('selected');
-      if (hiddenMethod) {
-        hiddenMethod.value = btn.getAttribute('data-pay-method');
+      const m = btn.getAttribute('data-pay-method');
+      if (hiddenMethod) hiddenMethod.value = m;
+      if (cardBox) {
+        cardBox.hidden = m !== 'card';
+        if (window.BoscoValidationInspector) {
+          window.BoscoValidationInspector.refresh();
+        }
       }
     });
   });
