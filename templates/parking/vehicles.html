@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+
+{% block title %}Мої автомобілі — Bosco Lviv Parking{% endblock %}
+
+{% block content %}
+<div class="screen-enter space-y-5">
+  <!-- Заголовок -->
+  <div>
+    <p class="eyebrow">ГАРАЖ</p>
+    <h1 class="h1-title">Мої автомобілі</h1>
+  </div>
+
+  <!-- Картка прив'язаних номерів (як у pwa.html, без опису авто) -->
+  <div class="card-white space-y-4">
+    <div class="flex-between">
+      <h2 style="margin:0; font-size:0.875rem; font-weight:700;">Прив’язані номери</h2>
+      <span style="font-size:0.75rem; font-weight:500; color:var(--text-muted);">{{ vehicles|length }} з 5</span>
+    </div>
+
+    <div>
+      {% for v in vehicles %}
+        <div class="flex-between" style="padding:0.875rem 0; {% if not forloop.first %}border-top:1px solid var(--border-divider);{% else %}padding-top:0;{% endif %} {% if forloop.last %}padding-bottom:0;{% endif %}">
+          <div class="space-y-2">
+            {% include "parking/includes/plate_badge.html" with plate=v.formatted_plate size="lg" %}
+            {% if v.region_name %}
+              <p style="margin:0; font-size:0.74rem; color:var(--text-sub);">{{ v.region_name }}</p>
+            {% endif %}
+            {% if v.is_default %}
+              <p style="margin:0; font-size:10px; font-weight:800; letter-spacing:0.06em; color:var(--brand-blue); text-transform:uppercase;">
+                ОСНОВНЕ ДЛЯ ОПЛАТИ
+              </p>
+            {% else %}
+              <form method="post" action="{% url 'parking:vehicle_set_default' v.id %}" style="margin:0;">
+                {% csrf_token %}
+                <button type="submit" style="padding:0; border:0; background:none; color:var(--brand-blue); font-size:0.75rem; font-weight:700; cursor:pointer;">
+                  Зробити основним
+                </button>
+              </form>
+            {% endif %}
+          </div>
+
+          <form method="post" action="{% url 'parking:vehicle_delete' v.id %}" style="margin:0;">
+            {% csrf_token %}
+            <button
+              type="submit"
+              style="padding:0.625rem; border:0; background:transparent; color:var(--text-muted); border-radius:12px; cursor:pointer; transition:all 0.15s ease;"
+              onmouseover="this.style.color='var(--rose)'; this.style.background='var(--rose-soft)';"
+              onmouseout="this.style.color='var(--text-muted)'; this.style.background='transparent';"
+              title="Видалити номер"
+              aria-label="Видалити {{ v.formatted_plate }}"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="3 6 5 6 21 6"/>
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+              </svg>
+            </button>
+          </form>
+        </div>
+      {% empty %}
+        <p style="margin:0; font-size:0.78rem; color:var(--text-sub);">Додайте свій перший держномер нижче.</p>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Картка додавання нового номера (обов'язкова валідація ДСТУ 4278) -->
+  <div class="card-white space-y-3">
+    <div>
+      <h2 style="margin:0; font-size:0.875rem; font-weight:700;">Додати номер авто</h2>
+      <p style="margin:0.2rem 0 0; font-size:0.75rem; color:var(--text-sub);">
+        Тарифікація починається автоматично, коли камери зчитують номер (ДСТУ 4278).
+      </p>
+    </div>
+
+    <form id="add-vehicle-form" method="post" action="{% url 'parking:vehicles' %}" novalidate class="space-y-2">
+      {% csrf_token %}
+      <div class="flex-row" style="gap:0.625rem;">
+        <div style="flex:1;">
+          {{ form.plate_number }}
+        </div>
+        <button type="submit" class="btn-dark" style="height:48px; padding:0 1.25rem; font-size:0.78rem; flex-shrink:0;">
+          Додати
+        </button>
+      </div>
+      {% if form.plate_number.errors %}
+        <p style="margin:0.25rem 0 0; font-size:0.73rem; color:var(--rose); font-weight:600;">
+          {{ form.plate_number.errors.0 }}
+        </p>
+      {% endif %}
+    </form>
+
+    {% include "parking/includes/validation_panel.html" with form=form target_form_id="add-vehicle-form" %}
+  </div>
+
+  <!-- Картка налаштувань сповіщень (збереження в БД) -->
+  <div class="card-white space-y-3">
+    <div class="flex-between">
+      <h2 style="margin:0; font-size:0.875rem; font-weight:700;">Сповіщення</h2>
+      <span
+        id="notif-status-badge"
+        style="padding:0.15rem 0.65rem; border-radius:999px; font-size:10px; font-weight:700; {% if pref.master_enabled %}background:var(--dark-cta-bg); color:var(--dark-cta-text);{% else %}background:var(--bg-muted); color:var(--text-sub);{% endif %}"
+      >
+        {% if pref.master_enabled %}УВІМК{% else %}ВИМК{% endif %}
+      </span>
+    </div>
+
+    <div data-notif-url="{% url 'parking:vehicle_toggle_notification' %}" data-csrf="{{ csrf_token }}">
+      <div class="flex-between" style="padding:0.75rem 0 0.75rem;">
+        <div>
+          <p style="margin:0; font-size:0.82rem; font-weight:600;">Push / In-app сповіщення</p>
+          <p style="margin:0.15rem 0 0; font-size:11px; color:var(--text-muted);">Дозволити сповіщення у цьому профілі</p>
+        </div>
+        <button type="button" class="toggle-switch" role="switch" data-notif-key="master_enabled" aria-checked="{% if pref.master_enabled %}true{% else %}false{% endif %}">
+          <span class="toggle-knob"></span>
+        </button>
+      </div>
+
+      <div class="flex-between" style="padding:0.75rem 0; border-top:1px solid var(--border-divider);">
+        <div>
+          <p style="margin:0; font-size:0.82rem; font-weight:600;">Початок сесії</p>
+          <p style="margin:0.15rem 0 0; font-size:11px; color:var(--text-muted);">Коли камера розпізнала ваш номер</p>
+        </div>
+        <button type="button" class="toggle-switch" role="switch" data-notif-key="on_session_start" aria-checked="{% if pref.on_session_start %}true{% else %}false{% endif %}">
+          <span class="toggle-knob"></span>
+        </button>
+      </div>
+
+      <div class="flex-between" style="padding:0.75rem 0; border-top:1px solid var(--border-divider);">
+        <div>
+          <p style="margin:0; font-size:0.82rem; font-weight:600;">Завершення пільгового часу</p>
+          <p style="margin:0.15rem 0 0; font-size:11px; color:var(--text-muted);">За 2 хвилини до початку тарифікації</p>
+        </div>
+        <button type="button" class="toggle-switch" role="switch" data-notif-key="on_grace_ending" aria-checked="{% if pref.on_grace_ending %}true{% else %}false{% endif %}">
+          <span class="toggle-knob"></span>
+        </button>
+      </div>
+
+      <div class="flex-between" style="padding:0.75rem 0 0.2rem; border-top:1px solid var(--border-divider);">
+        <div>
+          <p style="margin:0; font-size:0.82rem; font-weight:600;">Закриття вікна виїзду</p>
+          <p style="margin:0.15rem 0 0; font-size:11px; color:var(--text-muted);">За 5 хвилин до завершення оплаченого вікна</p>
+        </div>
+        <button type="button" class="toggle-switch" role="switch" data-notif-key="on_exit_window_closing" aria-checked="{% if pref.on_exit_window_closing %}true{% else %}false{% endif %}">
+          <span class="toggle-knob"></span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  const wrap = document.querySelector('[data-notif-url]');
+  if (!wrap) return;
+
+  const endpoint = wrap.getAttribute('data-notif-url');
+  const csrf = wrap.getAttribute('data-csrf');
+  const badge = document.getElementById('notif-status-badge');
+
+  wrap.querySelectorAll('[data-notif-key]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.getAttribute('data-notif-key');
+      const body = new URLSearchParams({ key });
+
+      fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'X-CSRFToken': csrf,
+          'X-Requested-With': 'XMLHttpRequest',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: body.toString(),
+        credentials: 'same-origin',
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data || !data.ok) return;
+          const prefs = data.prefs;
+          Object.keys(prefs).forEach((k) => {
+            const target = wrap.querySelector(`[data-notif-key="${k}"]`);
+            if (target) {
+              target.setAttribute('aria-checked', prefs[k] ? 'true' : 'false');
+            }
+          });
+          if (badge) {
+            badge.textContent = prefs.master_enabled ? 'УВІМК' : 'ВИМК';
+            if (prefs.master_enabled) {
+              badge.style.background = 'var(--dark-cta-bg)';
+              badge.style.color = 'var(--dark-cta-text)';
+            } else {
+              badge.style.background = 'var(--bg-muted)';
+              badge.style.color = 'var(--text-sub)';
+            }
+          }
+          window.showToast('Налаштування сповіщень збережено');
+        })
+        .catch(() => {});
+    });
+  });
+})();
+</script>
+{% endblock %}

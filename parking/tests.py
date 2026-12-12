@@ -239,3 +239,73 @@ class ParkingModelBillingTests(TestCase):
         self.assertGreaterEqual(ParkingSession.objects.count(), 7)
         self.assertEqual(Payment.objects.count(), 5)
         self.assertTrue(QRToken.objects.filter(token="demo9f3a").exists())
+
+
+
+class VehicleGarageAndNotificationTests(TestCase):
+    def setUp(self):
+        self.client.post(reverse("parking:demo_login"))
+        self.user = User.objects.get(email="oleg@bosco.lviv.ua")
+
+    def test_add_valid_plate_and_reject_invalid_or_duplicate(self):
+        resp = self.client.get(reverse("parking:vehicles"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "BC 1234 AA")
+        self.assertContains(resp, "Львівська область")
+
+        # Invalid region code must fail
+        bad = self.client.post(reverse("parking:vehicles"), {"plate_number": "ZZ 1234 AA"})
+        self.assertEqual(bad.status_code, 200)
+        self.assertEqual(self.user.vehicles.count(), 2)
+
+        # Duplicate plate must fail
+        dup = self.client.post(reverse("parking:vehicles"), {"plate_number": "вс 1234 аа"})
+        self.assertEqual(dup.status_code, 200)
+        self.assertEqual(self.user.vehicles.count(), 2)
+
+        # Valid new Lviv HC plate succeeds
+        ok = self.client.post(reverse("parking:vehicles"), {"plate_number": "нс 4501 ае"})
+        self.assertRedirects(ok, reverse("parking:vehicles"))
+        self.assertTrue(self.user.vehicles.filter(plate_number="HC4501AE").exists())
+
+    def test_garage_limit_of_five_and_cannot_delete_last_vehicle(self):
+        for plate in ["KA1111AA", "KA2222AA", "KA3333AA"]:
+            self.client.post(reverse("parking:vehicles"), {"plate_number": plate})
+        self.assertEqual(self.user.vehicles.count(), 5)
+
+        # 6th plate must be rejected by garage_limit rule
+        sixth = self.client.post(reverse("parking:vehicles"), {"plate_number": "KA4444AA"})
+        self.assertEqual(sixth.status_code, 200)
+        self.assertEqual(self.user.vehicles.count(), 5)
+
+        # Delete down to 1 vehicle; attempting to delete the last one must be blocked
+        while self.user.vehicles.count() > 1:
+            v = self.user.vehicles.first()
+            self.client.post(reverse("parking:vehicle_delete", args=[v.id]))
+        self.assertEqual(self.user.vehicles.count(), 1)
+
+        last_v = self.user.vehicles.first()
+        self.client.post(reverse("parking:vehicle_delete", args=[last_v.id]))
+        self.assertEqual(self.user.vehicles.count(), 1)
+        self.assertTrue(self.user.vehicles.first().is_default)
+
+    def test_notification_preference_ajax_toggle(self):
+        resp = self.client.post(
+            reverse("parking:vehicle_toggle_notification"),
+            {"key": "master_enabled"},
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(resp.status_code, 200)
+        prefs = resp.json()["prefs"]
+        self.assertFalse(prefs["master_enabled"])
+        self.assertFalse(prefs["on_session_start"])
+
+        # Turning a child switch ON automatically re-enables master_enabled
+        resp2 = self.client.post(
+            reverse("parking:vehicle_toggle_notification"),
+            {"key": "on_grace_ending"},
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        prefs2 = resp2.json()["prefs"]
+        self.assertTrue(prefs2["master_enabled"])
+        self.assertTrue(prefs2["on_grace_ending"])

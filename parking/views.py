@@ -7,13 +7,13 @@ from django.contrib.auth.decorators import login_required
 from django.core.management import call_command
 from django.db.models import Q
 from django.http import JsonResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from .forms import DriverLoginForm, DriverRegistrationForm
+from .forms import AddVehicleForm, DriverLoginForm, DriverRegistrationForm
 from .models import GateEvent, NotificationPreference, ParkingSession, Tariff, Vehicle
 
 User = get_user_model()
@@ -408,3 +408,126 @@ def demo_simulate_entry_view(request):
         )
 
     return redirect("parking:dashboard")
+
+
+@login_required
+def vehicles_view(request):
+    """Driver garage screen: linked DSTU 4278 plates and DB notification toggles."""
+    pref, _ = NotificationPreference.objects.get_or_create(user=request.user)
+
+    if request.method == "POST":
+        form = AddVehicleForm(user=request.user, data=request.POST)
+        if form.is_valid():
+            plate = form.cleaned_data["plate_number"]
+            has_any = request.user.vehicles.exists()
+            vehicle = Vehicle.objects.create(
+                user=request.user,
+                plate_number=plate,
+                label="",
+                is_default=not has_any,
+            )
+            # Claim any open guest session with this plate
+            ParkingSession.objects.filter(
+                plate_number=vehicle.plate_number,
+                user__isnull=True,
+                status__in=ParkingSession.OPEN_STATUSES,
+            ).update(user=request.user, vehicle=vehicle)
+
+            messages.success(request, f"Номер {vehicle.formatted_plate} прив’язано!")
+            return redirect("parking:vehicles")
+    else:
+        form = AddVehicleForm(user=request.user)
+
+    vehicles = list(request.user.vehicles.all())
+    return render(
+        request,
+        "parking/vehicles.html",
+        {
+            "vehicles": vehicles,
+            "form": form,
+            "pref": pref,
+            "show_bottom_nav": True,
+            "active_tab": "vehicles",
+            "active_area": "pwa",
+        },
+    )
+
+
+@login_required
+@require_POST
+def vehicle_set_default_view(request, vehicle_id: int):
+    vehicle = get_object_or_404(Vehicle, id=vehicle_id, user=request.user)
+    request.user.vehicles.update(is_default=False)
+    vehicle.is_default = True
+    vehicle.save(update_fields=["is_default"])
+    messages.info(request, f"Номер {vehicle.formatted_plate} обрано основним.")
+    return redirect("parking:vehicles")
+
+
+@login_required
+@require_POST
+def vehicle_delete_view(request, vehicle_id: int):
+    vehicle = get_object_or_404(Vehicle, id=vehicle_id, user=request.user)
+    if request.user.vehicles.count() <= 1:
+        messages.error(request, "Має залишатися хоча б один прив’язаний номер авто.")
+        return redirect("parking:vehicles")
+
+    was_default = vehicle.is_default
+    formatted = vehicle.formatted_plate
+    vehicle.delete()
+
+    if was_default:
+        replacement = request.user.vehicles.first()
+        if replacement:
+            replacement.is_default = True
+            replacement.save(update_fields=["is_default"])
+
+    messages.info(request, f"Номер {formatted} видалено.")
+    return redirect("parking:vehicles")
+
+
+@login_required
+@require_POST
+def vehicle_toggle_notification_view(request):
+    """Toggle notification preferences in DB (matching pwa.html master/child toggle logic)."""
+    pref, _ = NotificationPreference.objects.get_or_create(user=request.user)
+    allowed_keys = {
+        "master_enabled",
+        "on_session_start",
+        "on_grace_ending",
+        "on_exit_window_closing",
+    }
+    key = (request.POST.get("key") or "").strip()
+    if key not in allowed_keys:
+        return JsonResponse({"ok": False, "error": "Invalid key"}, status=400)
+
+    new_val = not getattr(pref, key)
+    setattr(pref, key, new_val)
+
+    if key == "master_enabled" and not new_val:
+        pref.on_session_start = False
+        pref.on_grace_ending = False
+        pref.on_exit_window_closing = False
+    elif key != "master_enabled" and new_val:
+        pref.master_enabled = True
+    elif key != "master_enabled" and not any(
+        [pref.on_session_start, pref.on_grace_ending, pref.on_exit_window_closing]
+    ):
+        pref.master_enabled = False
+
+    pref.save()
+
+    payload = {
+        "ok": True,
+        "prefs": {
+            "master_enabled": pref.master_enabled,
+            "on_session_start": pref.on_session_start,
+            "on_grace_ending": pref.on_grace_ending,
+            "on_exit_window_closing": pref.on_exit_window_closing,
+        },
+    }
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return JsonResponse(payload)
+
+    messages.info(request, "Налаштування сповіщень оновлено.")
+    return redirect("parking:vehicles")

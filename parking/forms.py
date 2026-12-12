@@ -212,3 +212,83 @@ class DriverRegistrationForm(forms.Form):
             cleaned["plate_number"] = plate_rep["normalized"]
 
         return cleaned
+
+
+class AddVehicleForm(forms.Form):
+    MAX_VEHICLES_PER_USER = 5
+
+    plate_number = forms.CharField(
+        label="Держномер авто",
+        required=False,
+        max_length=16,
+        widget=forms.TextInput(
+            attrs={
+                "class": "input-field font-mono",
+                "placeholder": "AA 0001 AA",
+                "autocomplete": "off",
+                "style": "text-transform:uppercase; letter-spacing:0.06em;",
+                "data-validate": "plate_number",
+            }
+        ),
+    )
+
+    def __init__(self, user=None, *args, **kwargs):
+        self.user = user
+        self.validation_reports = []
+        super().__init__(*args, **kwargs)
+
+    def clean(self):
+        from .models import Vehicle
+
+        cleaned = super().clean()
+        plate_rep = validate_ua_plate_detailed(cleaned.get("plate_number") or "")
+
+        if self.user is not None:
+            current_count = Vehicle.objects.filter(user=self.user).count()
+            within_limit = current_count < self.MAX_VEHICLES_PER_USER
+            plate_rep["rules"].append(
+                {
+                    "code": "garage_limit",
+                    "label": f"Ліміт гаража (до {self.MAX_VEHICLES_PER_USER} авто)",
+                    "passed": within_limit,
+                    "detail": (
+                        f"У гаражі {current_count} з {self.MAX_VEHICLES_PER_USER} авто"
+                        if within_limit
+                        else f"Досягнуто максимум ({self.MAX_VEHICLES_PER_USER} авто)"
+                    ),
+                }
+            )
+            if not within_limit:
+                plate_rep["valid"] = False
+                plate_rep["errors"].append(
+                    f"Досягнуто ліміт у {self.MAX_VEHICLES_PER_USER} автомобілів."
+                )
+
+            if plate_rep["normalized"]:
+                already_exists = Vehicle.objects.filter(
+                    plate_number=plate_rep["normalized"]
+                ).exists()
+                plate_rep["rules"].append(
+                    {
+                        "code": "plate_unique",
+                        "label": "Унікальність номера в системі",
+                        "passed": not already_exists,
+                        "detail": (
+                            "Номер ще не прив’язаний до жодного профілю"
+                            if not already_exists
+                            else f"Номер {plate_rep['formatted']} вже додано у системі"
+                        ),
+                    }
+                )
+                if already_exists:
+                    plate_rep["valid"] = False
+                    plate_rep["errors"].append("Цей держномер вже прив’язаний у системі.")
+
+        self.validation_reports = [plate_rep]
+
+        if not plate_rep["valid"]:
+            self.add_error("plate_number", plate_rep["errors"][0])
+        else:
+            cleaned["plate_number"] = plate_rep["normalized"]
+
+        return cleaned
