@@ -6,7 +6,6 @@
   const THEME_KEY = 'bosco-theme';
   const CURRENT_CACHE = 'bosco-parking-pwa-v3';
   const LABELS = {
-    auto: 'Авто',
     light: 'Світла',
     dark: 'Темна',
   };
@@ -22,32 +21,37 @@
     }).catch(() => {});
   }
 
-  function isDarkResolved(pref) {
-    if (pref === 'dark') return true;
-    if (pref === 'light') return false;
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  function getSavedTheme() {
+    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
   }
 
+  const THEME_ICONS = {
+    // Show moon icon when light (click to enable dark), sun icon when dark (click to enable light)
+    light: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
+    dark: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
+  };
+
   function applyTheme(pref) {
-    const dark = isDarkResolved(pref);
-    document.documentElement.setAttribute('data-theme-pref', pref);
-    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    const mode = pref === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', mode);
 
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', dark ? '#080C14' : '#F8FAFC');
+      meta.setAttribute('content', mode === 'dark' ? '#080C14' : '#F8FAFC');
     }
 
-    const label = document.getElementById('theme-label');
-    if (label) {
-      label.textContent = LABELS[pref] || 'Авто';
+    const btn = document.getElementById('theme-btn');
+    if (btn) {
+      btn.setAttribute('title', mode === 'dark' ? 'Увімкнути світлу тему' : 'Увімкнути темну тему');
+    }
+    const iconWrap = document.getElementById('theme-icon-wrap');
+    if (iconWrap) {
+      iconWrap.innerHTML = THEME_ICONS[mode];
     }
   }
 
-  function cycleTheme() {
-    const order = ['auto', 'light', 'dark'];
-    const cur = localStorage.getItem(THEME_KEY) || 'auto';
-    const next = order[(order.indexOf(cur) + 1) % order.length];
+  function toggleTheme() {
+    const next = getSavedTheme() === 'dark' ? 'light' : 'dark';
     localStorage.setItem(THEME_KEY, next);
     applyTheme(next);
     showToast(`Тема: ${LABELS[next]}`);
@@ -82,7 +86,7 @@
   }
 
   window.showToast = showToast;
-  window.BoscoTheme = { apply: applyTheme, cycle: cycleTheme };
+  window.BoscoTheme = { apply: applyTheme, toggle: toggleTheme };
 
   // PWA beforeinstallprompt
   let deferredPrompt = null;
@@ -123,18 +127,11 @@
     });
   }
 
-  if (window.matchMedia) {
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-      const pref = localStorage.getItem(THEME_KEY) || 'auto';
-      if (pref === 'auto') applyTheme('auto');
-    });
-  }
-
   document.addEventListener('DOMContentLoaded', () => {
-    applyTheme(localStorage.getItem(THEME_KEY) || 'auto');
+    applyTheme(getSavedTheme());
 
     const btn = document.getElementById('theme-btn');
-    if (btn) btn.addEventListener('click', cycleTheme);
+    if (btn) btn.addEventListener('click', toggleTheme);
 
     document.querySelectorAll('[data-django-msg]').forEach((el) => {
       const text = el.getAttribute('data-django-msg');

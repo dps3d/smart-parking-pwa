@@ -1,5 +1,5 @@
 {% load static %}<!DOCTYPE html>
-<html lang="uk" data-theme="light" data-theme-pref="auto">
+<html lang="uk" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -11,16 +11,14 @@
   <meta name="apple-mobile-web-app-title" content="Bosco Parking" />
 
   <link rel="manifest" href="{% url 'parking:manifest' %}" />
-  <link rel="icon" type="image/svg+xml" href="{% static 'icons/icon.svg' %}?v={{ asset_version }}" />
+  <link rel="icon" type="image/png" href="{% static 'icons/bosco-logo.png' %}?v={{ asset_version }}" />
   <link rel="apple-touch-icon" href="{% static 'icons/apple-touch-icon.png' %}?v={{ asset_version }}" />
 
   <script>
     (function () {
       try {
-        var pref = localStorage.getItem('bosco-theme') || 'auto';
-        var dark = pref === 'dark' || (pref === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.setAttribute('data-theme-pref', pref);
-        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        var pref = localStorage.getItem('bosco-theme') === 'dark' ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', pref);
       } catch (e) {}
     })();
   </script>
@@ -32,56 +30,97 @@
   {% block extra_head %}{% endblock %}
 </head>
 <body>
-  <!-- Sticky Top Bar (pwa.html layout) -->
+  <!-- Sticky Top Header (Clean 58px App Bar + Optional DEV Sub-bar) -->
   <header class="top-header {% block header_class %}{% endblock %}">
     <div class="top-header-inner">
-      {% if validation_inspector_enabled %}
-        <div class="mode-Seg">
-          <a href="{% url 'parking:dashboard' %}" class="mode-btn {% if active_area == 'pwa' %}active-dark{% endif %}">
-            Водій (PWA)
-          </a>
-          <a href="{% url 'parking:guest_qr_checkout' 'demo9f3a' %}" class="mode-btn {% if active_area == 'guest' %}active-blue{% endif %}">
-            Гість (QR)
-          </a>
-          <a href="{% url 'parking:simulator' %}" class="mode-btn {% if active_area == 'simulator' %}active-dark{% endif %}">
-            Стійки
-          </a>
-          <a href="{% url 'parking:dispatcher' %}" class="mode-btn {% if active_area == 'dispatcher' %}active-dark{% endif %}">
-            Диспетчер
-          </a>
-        </div>
-      {% else %}
-        <a href="{% url 'parking:dashboard' %}" class="flex-row" style="gap:0.55rem;">
-          <div class="logo-square" style="width:32px; height:32px; border-radius:10px; font-size:0.85rem;">P</div>
-          <span style="font-weight:800; font-size:0.9rem; letter-spacing:-0.02em;">{{ parking_brand }}</span>
-        </a>
-      {% endif %}
+      <a href="{% url 'parking:dashboard' %}" class="brand-lockup" aria-label="Bosco Center">
+        <img src="{% static 'icons/bosco-logo.png' %}?v={{ asset_version }}" alt="Bosco Center" class="brand-logo-img" />
+      </a>
 
       <div class="header-tools">
         {% if validation_inspector_enabled %}
-          <button type="button" class="tool-chip tool-chip-blue" onclick="document.getElementById('global-validation-modal').hidden=false; if(window.BoscoValidationInspector) window.BoscoValidationInspector.updateSummary();" title="Загальний реєстр перевірок програми (DEV режим)">
-            <span>Перевірки</span>
+          <button
+            type="button"
+            class="header-pill-btn"
+            onclick="document.getElementById('global-validation-modal').hidden=false; if(window.BoscoValidationInspector) window.BoscoValidationInspector.updateSummary();"
+            title="Загальний реєстр перевірок програми (DEV режим)"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+            </svg>
             <span id="header-val-count" class="font-mono" style="font-weight:800;">DEV</span>
           </button>
         {% endif %}
-        <button type="button" class="tool-chip tool-chip-blue" data-pwa-install hidden onclick="window.installPwa()">
-          + Додати
-        </button>
-        <button type="button" id="theme-btn" class="tool-chip" title="Перемкнути тему: Авто / Світла / Темна">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+
+        <button
+          type="button"
+          class="header-pill-btn"
+          data-pwa-install
+          hidden
+          onclick="window.installPwa()"
+          title="Встановити PWA на головний екран"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/>
           </svg>
-          <span id="theme-label">Авто</span>
+          <span>Додати</span>
         </button>
+
+        <button
+          type="button"
+          id="theme-btn"
+          class="header-icon-btn"
+          title="Перемкнути тему (Світла / Темна)"
+          aria-label="Перемкнути тему інтерфейсу"
+        >
+          <span id="theme-icon-wrap" style="display:flex; align-items:center; justify-content:center;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+            </svg>
+          </span>
+        </button>
+
         {% if request.user.is_authenticated %}
           <form method="post" action="{% url 'parking:logout' %}" style="margin:0;">
             {% csrf_token %}
-            <button type="submit" class="tool-chip" title="Вийти з акаунту">Вийти</button>
+            <button
+              type="submit"
+              class="header-icon-btn"
+              title="Вийти ({{ request.user.first_name|default:request.user.username }})"
+              aria-label="Вийти з акаунту"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                <polyline points="16 17 21 12 16 7"/>
+                <line x1="21" y1="12" x2="9" y2="12"/>
+              </svg>
+            </button>
           </form>
         {% endif %}
         {% block header_actions %}{% endblock %}
       </div>
     </div>
+
+    {% if validation_inspector_enabled %}
+      <div class="dev-subbar">
+        <div class="dev-subbar-inner">
+          <div class="mode-Seg">
+            <a href="{% url 'parking:dashboard' %}" class="mode-btn {% if active_area == 'pwa' %}active-dark{% endif %}">
+              Водій (PWA)
+            </a>
+            <a href="{% url 'parking:guest_qr_checkout' 'demo9f3a' %}" class="mode-btn {% if active_area == 'guest' %}active-blue{% endif %}">
+              Гість (QR)
+            </a>
+            <a href="{% url 'parking:simulator' %}" class="mode-btn {% if active_area == 'simulator' %}active-dark{% endif %}">
+              Стійки
+            </a>
+            <a href="{% url 'parking:dispatcher' %}" class="mode-btn {% if active_area == 'dispatcher' %}active-dark{% endif %}">
+              Диспетчер
+            </a>
+          </div>
+        </div>
+      </div>
+    {% endif %}
   </header>
 
   <!-- Toast Stack -->

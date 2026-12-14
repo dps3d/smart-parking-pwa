@@ -6,12 +6,9 @@
 <div class="screen-enter space-y-5">
   {% if token_error %}
     <!-- Стан: одноразовий QR-токен недійсний, прострочений або вже використаний -->
-    <div class="flex-row">
-      <div class="logo-square">P</div>
-      <div>
-        <p class="eyebrow">ОДНОРАЗОВИЙ QR-ТОКЕН</p>
-        <h1 class="h1-title" style="font-size:1.3rem;">{{ token_error_title }}</h1>
-      </div>
+    <div>
+      <p class="eyebrow">ОДНОРАЗОВИЙ QR-ТОКЕН</p>
+      <h1 class="h1-title" style="font-size:1.35rem;">{{ token_error_title }}</h1>
     </div>
 
     <div class="card-white-lg space-y-4">
@@ -69,14 +66,11 @@
 
     <!-- Верхня шапка -->
     <div class="flex-between">
-      <div class="flex-row">
-        <div class="logo-square">P</div>
-        <div>
-          <h1 style="margin:0; font-size:1rem; font-weight:800; line-height:1.2;">{{ session.location_name }}</h1>
-          <p style="margin:0.15rem 0 0; font-size:0.75rem; color:var(--text-sub);">
-            Виїзні ворота {{ qr_token.gate_id }} · Швидка оплата
-          </p>
-        </div>
+      <div>
+        <h1 style="margin:0; font-size:1.05rem; font-weight:800; line-height:1.2;">{{ session.location_name }}</h1>
+        <p style="margin:0.15rem 0 0; font-size:0.75rem; color:var(--text-sub);">
+          Виїзні ворота {{ qr_token.gate_id }} · Швидка оплата
+        </p>
       </div>
       <span class="badge-amber">
         <span style="width:6px; height:6px; border-radius:999px; background:currentColor;"></span> НЕ ОПЛАЧЕНО
