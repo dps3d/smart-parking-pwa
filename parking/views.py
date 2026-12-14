@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -14,7 +15,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from .forms import AddVehicleForm, CheckoutPaymentForm, DriverLoginForm, DriverRegistrationForm
-from .models import GateEvent, NotificationPreference, ParkingSession, Payment, Tariff, Vehicle
+from .models import GateEvent, NotificationPreference, ParkingSession, Payment, QRToken, Tariff, Vehicle
 from .pdf_receipt import build_receipt_pdf_bytes
 from .services import settle_session_payment
 from .utils import format_duration_uk
@@ -771,3 +772,212 @@ def history_view(request):
             "active_area": "pwa",
         },
     )
+
+
+
+def _inspect_qr_token(token_str: str):
+    """Return (qr_token, error_title, error_detail, existing_payment)."""
+    qr_token = (
+        QRToken.objects.select_related("session", "session__tariff")
+        .filter(token=token_str)
+        .first()
+    )
+    if qr_token is None:
+        return (
+            None,
+            "QR-код не знайдено",
+            f"Одноразовий код «{token_str}» не існує в системі або посилання пошкоджене.",
+            None,
+        )
+
+    session = qr_token.session
+    existing_payment = session.payments.first()
+
+    if qr_token.used_at is not None or session.status in (
+        ParkingSession.Status.PAID,
+        ParkingSession.Status.CLOSED,
+        ParkingSession.Status.MANUAL_CLOSED,
+    ):
+        return (
+            qr_token,
+            "QR-код вже використано",
+            "Оплату за цією паркувальною сесією вже підтверджено. Повторне списання заблоковано.",
+            existing_payment,
+        )
+
+    if qr_token.is_invalidated:
+        return (
+            qr_token,
+            "QR-код анульовано",
+            "Для цієї сесії було згенеровано новіший одноразовий QR-код на виїзній стійці.",
+            existing_payment,
+        )
+
+    if timezone.now() >= qr_token.expires_at:
+        return (
+            qr_token,
+            "Термін дії QR-коду вийшов",
+            "Час життя одноразового токена (TTL 5 хв) закінчився. Відскануйте свіжий QR-код на стійці.",
+            existing_payment,
+        )
+
+    return (qr_token, "", "", existing_payment)
+
+
+def guest_qr_checkout_view(request, token: str):
+    """Public guest payment screen opened by scanning one-time QR on exit gate (/q/<token>/)."""
+    qr_token, err_title, err_detail, existing_payment = _inspect_qr_token(token)
+
+    if err_title:
+        return render(
+            request,
+            "parking/guest_checkout.html",
+            {
+                "qr_token": qr_token,
+                "token_error": True,
+                "token_error_title": err_title,
+                "token_error_detail": err_detail,
+                "existing_payment": existing_payment,
+                "show_bottom_nav": False,
+                "active_area": "guest",
+            },
+        )
+
+    session = qr_token.session
+    now = timezone.now()
+    fee = session.calculate_fee_breakdown(now)
+    rem_sec = qr_token.remaining_seconds()
+
+    return render(
+        request,
+        "parking/guest_checkout.html",
+        {
+            "qr_token": qr_token,
+            "session": session,
+            "fee": fee,
+            "now_time_str": timezone.localtime(now).strftime("%H:%M"),
+            "duration_text": format_duration_uk(fee["elapsed_seconds"]),
+            "qr_remaining_seconds": rem_sec,
+            "qr_remaining_mmss": f"{rem_sec // 60:02d}:{rem_sec % 60:02d}",
+            "pay_form": CheckoutPaymentForm(),
+            "show_card_form": False,
+            "show_bottom_nav": False,
+            "active_area": "guest",
+        },
+    )
+
+
+@require_POST
+def guest_qr_pay_view(request, token: str):
+    """Process one-time QR guest payment without registration and consume token."""
+    qr_token, err_title, err_detail, _ = _inspect_qr_token(token)
+    if err_title:
+        messages.error(request, err_title)
+        return redirect("parking:guest_qr_checkout", token=token)
+
+    pay_form = CheckoutPaymentForm(request.POST)
+    session = qr_token.session
+
+    if not pay_form.is_valid():
+        now = timezone.now()
+        fee = session.calculate_fee_breakdown(now)
+        rem_sec = qr_token.remaining_seconds()
+        return render(
+            request,
+            "parking/guest_checkout.html",
+            {
+                "qr_token": qr_token,
+                "session": session,
+                "fee": fee,
+                "now_time_str": timezone.localtime(now).strftime("%H:%M"),
+                "duration_text": format_duration_uk(fee["elapsed_seconds"]),
+                "qr_remaining_seconds": rem_sec,
+                "qr_remaining_mmss": f"{rem_sec // 60:02d}:{rem_sec % 60:02d}",
+                "pay_form": pay_form,
+                "show_card_form": True,
+                "show_bottom_nav": False,
+                "active_area": "guest",
+            },
+        )
+
+    payment = settle_session_payment(
+        session=session,
+        channel=Payment.Channel.QR_PWA,
+        method_key=pay_form.cleaned_data["method"],
+        card_last4=pay_form.cleaned_data.get("card_last4") or "4243",
+        qr_token=qr_token,
+    )
+    messages.success(request, f"Оплачено! Шлагбаум {qr_token.gate_id} відкривається.")
+    return redirect(f"/receipts/{payment.receipt_number}/success/?flow=guest")
+
+
+def api_qr_session_view(request, token: str):
+    """REST endpoint `GET /api/v1/qr/<token>/` returning one-time session QR status."""
+    qr_token, err_title, err_detail, _ = _inspect_qr_token(token)
+    if err_title:
+        return JsonResponse(
+            {"valid": False, "error": err_title, "detail": err_detail},
+            status=410 if qr_token else 404,
+        )
+
+    session = qr_token.session
+    fee = session.calculate_fee_breakdown()
+    return JsonResponse(
+        {
+            "valid": True,
+            "token": qr_token.token,
+            "session_id": session.id,
+            "gate_id": qr_token.gate_id,
+            "plate": session.formatted_plate,
+            "duration_min": fee["elapsed_seconds"] // 60,
+            "amount": str(fee["amount_due"]),
+            "remaining_seconds": qr_token.remaining_seconds(),
+        }
+    )
+
+
+@require_POST
+def demo_refresh_guest_qr_view(request):
+    """Demo helper: re-issue a fresh `/q/demo9f3a/` guest session for defense presentations."""
+    tariff = Tariff.get_active()
+    now = timezone.now()
+
+    ParkingSession.objects.filter(
+        plate_number="AA0512KP",
+        status__in=ParkingSession.OPEN_STATUSES,
+    ).update(status=ParkingSession.Status.CLOSED, exit_time=now)
+
+    guest_session = ParkingSession.objects.create(
+        plate_number="AA0512KP",
+        user=None,
+        vehicle=None,
+        tariff=tariff,
+        status=ParkingSession.Status.PAYMENT_REQUIRED,
+        entry_gate="E-01",
+        exit_gate="X-01",
+        anpr_confidence=Decimal("98.90"),
+        entry_time=now - timedelta(hours=2, minutes=18),
+    )
+    fee = guest_session.calculate_fee_breakdown(now)
+    QRToken.objects.update_or_create(
+        token="demo9f3a",
+        defaults={
+            "session": guest_session,
+            "gate_id": "X-01",
+            "amount_snapshot": fee["amount_due"],
+            "expires_at": now + timedelta(seconds=tariff.qr_ttl_seconds),
+            "used_at": None,
+            "is_invalidated": False,
+        },
+    )
+    GateEvent.objects.create(
+        gate_id="X-01",
+        direction=GateEvent.Direction.EXIT,
+        event_type=GateEvent.EventType.PAYMENT_PROMPT,
+        plate_number="AA0512KP",
+        session=guest_session,
+        message=f"Згенеровано новий одноразовий QR /q/demo9f3a (₴{fee['amount_due']})",
+        created_at=now,
+    )
+    messages.info(request, "Свіжий одноразовий QR-код (/q/demo9f3a/) готовий до оплати.")
+    return redirect("parking:guest_qr_checkout", token="demo9f3a")

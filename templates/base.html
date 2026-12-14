@@ -39,7 +39,7 @@
         <a href="{% url 'parking:dashboard' %}" class="mode-btn {% if active_area == 'pwa' %}active-dark{% endif %}">
           Водій (PWA)
         </a>
-        <a href="/q/demo9f3a/" class="mode-btn {% if active_area == 'guest' %}active-blue{% endif %}">
+        <a href="{% url 'parking:guest_qr_checkout' 'demo9f3a' %}" class="mode-btn {% if active_area == 'guest' %}active-blue{% endif %}">
           Гість (QR)
         </a>
         <a href="/simulator/" class="mode-btn {% if active_area == 'simulator' %}active-dark{% endif %}">

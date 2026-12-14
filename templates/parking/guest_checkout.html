@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+
+{% block title %}Оплата за QR · {{ qr_token.token|default:"Сесія" }} — Bosco Lviv Parking{% endblock %}
+
+{% block content %}
+<div class="screen-enter space-y-5">
+  {% if token_error %}
+    <!-- Стан: одноразовий QR-токен недійсний, прострочений або вже використаний -->
+    <div class="flex-row">
+      <div class="logo-square">P</div>
+      <div>
+        <p class="eyebrow">ОДНОРАЗОВИЙ QR-ТОКЕН</p>
+        <h1 class="h1-title" style="font-size:1.3rem;">{{ token_error_title }}</h1>
+      </div>
+    </div>
+
+    <div class="card-white-lg space-y-4">
+      <div style="padding:0.85rem 1rem; border-radius:16px; background:var(--amber-bg); border:1px solid var(--amber-border); color:var(--amber-text); font-size:0.78rem; font-weight:600; line-height:1.5;">
+        {{ token_error_detail }}
+      </div>
+
+      {% if existing_payment %}
+        <div class="card-subtle flex-between" style="background:var(--bg-muted);">
+          <div>
+            <p class="eyebrow">КВИТАНЦІЯ СЕСІЇ</p>
+            <p class="font-mono" style="margin:0.15rem 0 0; font-size:0.86rem; font-weight:800;">#{{ existing_payment.receipt_number }}</p>
+          </div>
+          <a href="{% url 'parking:payment_success' existing_payment.receipt_number %}?flow=guest" class="btn-dark" style="height:38px; padding:0 0.9rem; font-size:0.75rem; border-radius:12px;">
+            Відкрити чек
+          </a>
+        </div>
+      {% endif %}
+
+      <p style="margin:0; font-size:0.76rem; color:var(--text-sub); line-height:1.5;">
+        З міркувань безпеки кожен QR-код на виїзній стійці є одноразовим і діє 5 хвилин. Для нової спроби під’їдьте до виїзної стійки X-01 або скористайтесь POS-терміналом.
+      </p>
+
+      <div class="space-y-2">
+        <form method="post" action="{% url 'parking:demo_refresh_guest_qr' %}" style="margin:0;">
+          {% csrf_token %}
+          <button type="submit" class="btn-blue" style="height:46px; font-size:0.82rem;">
+            Згенерувати новий демо-QR (/q/demo9f3a/)
+          </button>
+        </form>
+        <a href="/simulator/" class="btn-light" style="width:100%; height:44px; font-size:0.8rem;">
+          Перейти в симулятор стійок
+        </a>
+      </div>
+    </div>
+
+  {% else %}
+    <!-- Контекстний бейдж гостьового переходу по QR (1-в-1 з pwa.html) -->
+    <div style="background:var(--brand-blue-soft); border:1px solid var(--brand-blue-border); border-radius:16px; padding:0.65rem 0.9rem;" class="flex-between">
+      <div class="flex-row" style="gap:0.5rem; font-size:0.75rem; color:var(--brand-blue);">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="flex-shrink:0;">
+          <rect x="3" y="3" width="7" height="7" rx="1"/>
+          <rect x="14" y="3" width="7" height="7" rx="1"/>
+          <rect x="3" y="14" width="7" height="7" rx="1"/>
+          <path d="M14 14h3v3h-3z"/><path d="M18 18h3v3h-3z"/>
+        </svg>
+        <span style="color:var(--text-main);">Відкрито за QR зі стійки виїзду <strong>{{ qr_token.gate_id }}</strong> (без акаунту)</span>
+      </div>
+      <span class="font-mono" style="font-size:10px; font-weight:700; color:var(--brand-blue); background:var(--bg-card); padding:0.15rem 0.45rem; border-radius:6px; border:1px solid var(--brand-blue-border); flex-shrink:0;">
+        /q/{{ qr_token.token }}
+      </span>
+    </div>
+
+    <!-- Верхня шапка -->
+    <div class="flex-between">
+      <div class="flex-row">
+        <div class="logo-square">P</div>
+        <div>
+          <h1 style="margin:0; font-size:1rem; font-weight:800; line-height:1.2;">{{ session.location_name }}</h1>
+          <p style="margin:0.15rem 0 0; font-size:0.75rem; color:var(--text-sub);">
+            Виїзні ворота {{ qr_token.gate_id }} · Швидка оплата
+          </p>
+        </div>
+      </div>
+      <span class="badge-amber">
+        <span style="width:6px; height:6px; border-radius:999px; background:currentColor;"></span> НЕ ОПЛАЧЕНО
+      </span>
+    </div>
+
+    <!-- Картка деталей сесії -->
+    <div class="card-white-lg space-y-5">
+      <div class="flex-between">
+        {% include "parking/includes/plate_badge.html" with plate=session.formatted_plate size="lg" %}
+        <span style="font-size:11px; color:var(--text-muted); text-align:right; line-height:1.35;">
+          Розпізнано<br/>камерою виїзду
+        </span>
+      </div>
+
+      <div>
+        <p class="eyebrow">ДО СПЛАТИ</p>
+        <div style="display:flex; align-items:baseline; gap:0.25rem; margin-top:0.25rem;">
+          <span class="font-mono" style="font-size:1.5rem; font-weight:700; color:var(--text-muted);">₴</span>
+          <span class="font-mono tabular-nums" style="font-size:2.85rem; font-weight:800; line-height:1;">
+            {{ fee.amount_due }}
+          </span>
+        </div>
+      </div>
+
+      <div class="grid-2" style="padding-top:0.85rem; border-top:1px solid var(--border-divider); row-gap:1rem;">
+        <div>
+          <p class="eyebrow">В’ЇЗД</p>
+          <p class="font-mono" style="margin:0.2rem 0 0; font-size:1rem; font-weight:700;">{{ session.entry_time|date:"H:i" }}</p>
+        </div>
+        <div>
+          <p class="eyebrow">ВИЇЗД</p>
+          <p class="font-mono" style="margin:0.2rem 0 0; font-size:1rem; font-weight:700;">{{ now_time_str }}</p>
+        </div>
+        <div>
+          <p class="eyebrow">ТРИВАЛІСТЬ</p>
+          <p class="font-mono" style="margin:0.2rem 0 0; font-size:1rem; font-weight:700;">{{ duration_text }}</p>
+        </div>
+        <div>
+          <p class="eyebrow">ТАРИФ</p>
+          <p class="font-mono" style="margin:0.2rem 0 0; font-size:1rem; font-weight:700;">₴{{ session.tariff.hourly_rate|floatformat:0 }}/год</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Таймер дії одноразового QR-токена -->
+    <div class="card-subtle flex-row" style="padding:0.75rem 1rem; gap:0.625rem;">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--text-sub); flex-shrink:0;">
+        <circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M9 2h6"/>
+      </svg>
+      <span style="font-size:0.76rem; font-weight:600; color:var(--text-main);">
+        Одноразовий код сесії · діє ще
+        <span id="qr-ttl-timer" class="font-mono tabular-nums" data-remaining="{{ qr_remaining_seconds }}" style="font-weight:800;">
+          {{ qr_remaining_mmss }}
+        </span>
+      </span>
+    </div>
+
+    <!-- Кнопки миттєвої оплати (Apple Pay / Google Pay / Картка з перевіркою Луна) -->
+    <div class="space-y-3">
+      <form method="post" action="{% url 'parking:guest_qr_pay' qr_token.token %}" style="margin:0;">
+        {% csrf_token %}
+        <input type="hidden" name="method" value="apple" />
+        <button type="submit" class="btn-dark" style="width:100%; height:54px; font-size:1rem;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.67-.81 1.12-1.94 1-3.07-.96.04-2.13.64-2.82 1.45-.61.7-.15 1.86-1.02 2.96 1.08.08 2.17-.53 2.84-1.34z"/></svg>
+          <span>Pay</span>
+        </button>
+      </form>
+
+      <form method="post" action="{% url 'parking:guest_qr_pay' qr_token.token %}" style="margin:0;">
+        {% csrf_token %}
+        <input type="hidden" name="method" value="google" />
+        <button type="submit" class="btn-light" style="width:100%; height:54px; font-size:1rem; background:var(--bg-card); border:1.5px solid var(--text-main);">
+          <span style="color:#2563EB; font-weight:800; font-size:1.1rem;">G</span>
+          <span>Pay</span>
+        </button>
+      </form>
+
+      <button
+        type="button"
+        id="toggle-guest-card-btn"
+        style="width:100%; padding:0.55rem; border:0; background:none; color:var(--brand-blue); font-size:0.78rem; font-weight:700; cursor:pointer;"
+      >
+        {% if show_card_form %}Сховати форму картки{% else %}Оплатити карткою{% endif %}
+      </button>
+
+      <div id="guest-card-wrap" class="card-subtle space-y-3" {% if not show_card_form %}hidden{% endif %}>
+        <form id="guest-card-form" method="post" action="{% url 'parking:guest_qr_pay' qr_token.token %}" novalidate class="space-y-3">
+          {% csrf_token %}
+          <input type="hidden" name="method" value="card" />
+
+          <div>
+            <label class="input-label" for="{{ pay_form.card_number.id_for_label }}">Номер картки</label>
+            {{ pay_form.card_number }}
+          </div>
+          <div class="grid-2">
+            <div>
+              <label class="input-label" for="{{ pay_form.card_expiry.id_for_label }}">Термін дії</label>
+              {{ pay_form.card_expiry }}
+            </div>
+            <div>
+              <label class="input-label" for="{{ pay_form.card_cvv.id_for_label }}">CVV2</label>
+              {{ pay_form.card_cvv }}
+            </div>
+          </div>
+
+          {% if pay_form.errors %}
+            <p style="margin:0; font-size:0.73rem; color:var(--rose); font-weight:600;">
+              {% for field, errs in pay_form.errors.items %}{{ errs.0 }} {% endfor %}
+            </p>
+          {% endif %}
+
+          <button type="submit" class="btn-blue" style="height:46px; font-size:0.82rem;">
+            Підтвердити оплату ₴{{ fee.amount_due }}
+          </button>
+        </form>
+
+        {% include "parking/includes/validation_panel.html" with form=pay_form target_form_id="guest-card-form" %}
+      </div>
+    </div>
+
+    <p style="margin:0; text-align:center; font-size:0.74rem; color:var(--text-muted); line-height:1.5; padding:0 0.75rem;">
+      Акаунт не потрібен. Квитанція буде показана на наступному екрані та доступна для завантаження у PDF.
+    </p>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  const toggleBtn = document.getElementById('toggle-guest-card-btn');
+  const cardWrap = document.getElementById('guest-card-wrap');
+  if (toggleBtn && cardWrap) {
+    toggleBtn.addEventListener('click', () => {
+      cardWrap.hidden = !cardWrap.hidden;
+      toggleBtn.textContent = cardWrap.hidden ? 'Оплатити карткою' : 'Сховати форму картки';
+      if (window.BoscoValidationInspector) {
+        window.BoscoValidationInspector.refresh();
+      }
+    });
+  }
+
+  const ttlEl = document.getElementById('qr-ttl-timer');
+  if (ttlEl) {
+    let rem = parseInt(ttlEl.getAttribute('data-remaining') || '0', 10);
+    setInterval(() => {
+      if (rem > 0) {
+        rem -= 1;
+        const m = String(Math.floor(rem / 60)).padStart(2, '0');
+        const s = String(rem % 60).padStart(2, '0');
+        ttlEl.textContent = `${m}:${s}`;
+        if (rem === 0) {
+          window.location.reload();
+        }
+      }
+    }, 1000);
+  }
+})();
+</script>
+{% endblock %}

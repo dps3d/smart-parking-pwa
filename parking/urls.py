@@ -9,6 +9,9 @@ urlpatterns = [
     path("sessions/<int:session_id>/pay/", views.pay_session_view, name="pay_session"),
     path("receipts/<str:receipt_number>/success/", views.payment_success_view, name="payment_success"),
     path("receipts/<str:receipt_number>/pdf/", views.receipt_pdf_view, name="receipt_pdf"),
+    path("q/<str:token>/", views.guest_qr_checkout_view, name="guest_qr_checkout"),
+    path("q/<str:token>/pay/", views.guest_qr_pay_view, name="guest_qr_pay"),
+    path("demo/refresh-guest-qr/", views.demo_refresh_guest_qr_view, name="demo_refresh_guest_qr"),
     path("vehicles/", views.vehicles_view, name="vehicles"),
     path("vehicles/<int:vehicle_id>/default/", views.vehicle_set_default_view, name="vehicle_set_default"),
     path("vehicles/<int:vehicle_id>/delete/", views.vehicle_delete_view, name="vehicle_delete"),
@@ -23,4 +26,5 @@ urlpatterns = [
     path("offline/", views.offline_view, name="offline"),
     path("api/v1/health/", views.healthcheck, name="healthcheck"),
     path("api/v1/pwa/sessions/active/", views.active_session_api, name="api_active_session"),
+    path("api/v1/qr/<str:token>/", views.api_qr_session_view, name="api_qr_session"),
 ]

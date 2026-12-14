@@ -402,3 +402,64 @@ class ParkingHistoryTests(TestCase):
         self.assertEqual(grace_resp.status_code, 200)
         self.assertContains(grace_resp, "RX-2612-21C0")
         self.assertNotContains(grace_resp, "RX-2612-44A1")
+
+
+
+class GuestOneTimeQRTests(TestCase):
+    def setUp(self):
+        self.tariff = Tariff.get_active()
+        self.session = ParkingSession.objects.create(
+            plate_number="AA0512KP",
+            tariff=self.tariff,
+            status=ParkingSession.Status.PAYMENT_REQUIRED,
+            entry_gate="E-01",
+            exit_gate="X-01",
+            entry_time=timezone.now() - timedelta(hours=2, minutes=18),
+        )
+        fee = self.session.calculate_fee_breakdown()
+        self.qr = QRToken.issue_for_session(self.session, fee["amount_due"], gate_id="X-01")
+
+    def test_guest_checkout_and_one_time_token_consumption(self):
+        # Accessible without login
+        get_resp = self.client.get(reverse("parking:guest_qr_checkout", args=[self.qr.token]))
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertContains(get_resp, "AA 0512 KP")
+        self.assertContains(get_resp, "НЕ ОПЛАЧЕНО")
+
+        api_resp = self.client.get(reverse("parking:api_qr_session", args=[self.qr.token]))
+        self.assertEqual(api_resp.status_code, 200)
+        self.assertTrue(api_resp.json()["valid"])
+
+        # Pay via Google Pay
+        pay_resp = self.client.post(
+            reverse("parking:guest_qr_pay", args=[self.qr.token]),
+            {"method": "google"},
+            follow=True,
+        )
+        self.assertEqual(pay_resp.status_code, 200)
+        self.assertContains(pay_resp, "Виїзд дозволено")
+        self.assertContains(pay_resp, "Наступного разу без QR-коду")
+
+        self.qr.refresh_from_db()
+        self.assertFalse(self.qr.is_valid)
+
+        # Second open of same QR token must be rejected
+        reuse_resp = self.client.get(reverse("parking:guest_qr_checkout", args=[self.qr.token]))
+        self.assertEqual(reuse_resp.status_code, 200)
+        self.assertContains(reuse_resp, "QR-код вже використано")
+
+        api_reuse = self.client.get(reverse("parking:api_qr_session", args=[self.qr.token]))
+        self.assertEqual(api_reuse.status_code, 410)
+
+    def test_expired_qr_token_and_demo_refresh(self):
+        self.qr.expires_at = timezone.now() - timedelta(seconds=5)
+        self.qr.save(update_fields=["expires_at"])
+
+        exp_resp = self.client.get(reverse("parking:guest_qr_checkout", args=[self.qr.token]))
+        self.assertEqual(exp_resp.status_code, 200)
+        self.assertContains(exp_resp, "Термін дії QR-коду вийшов")
+
+        refresh_resp = self.client.post(reverse("parking:demo_refresh_guest_qr"), follow=True)
+        self.assertEqual(refresh_resp.status_code, 200)
+        self.assertContains(refresh_resp, "/q/demo9f3a")
+        self.assertContains(refresh_resp, "НЕ ОПЛАЧЕНО")
