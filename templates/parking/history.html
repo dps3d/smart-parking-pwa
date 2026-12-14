@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+
+{% block title %}Історія — Bosco Lviv Parking{% endblock %}
+
+{% block content %}
+<div class="screen-enter space-y-5">
+  <!-- Шапка -->
+  <div>
+    <p class="eyebrow">ІСТОРІЯ</p>
+    <h1 class="h1-title">Минулі сесії</h1>
+  </div>
+
+  <!-- Швидкі чіпи фільтрів -->
+  <div class="mode-Seg" style="width:100%; display:grid; grid-template-columns:repeat(3,1fr);">
+    <a href="?filter=all" class="mode-btn {% if current_filter == 'all' %}active-dark{% endif %}" style="text-align:center;">
+      Усі
+    </a>
+    <a href="?filter=paid" class="mode-btn {% if current_filter == 'paid' %}active-dark{% endif %}" style="text-align:center;">
+      Оплачені
+    </a>
+    <a href="?filter=grace" class="mode-btn {% if current_filter == 'grace' %}active-dark{% endif %}" style="text-align:center;">
+      Пільгові
+    </a>
+  </div>
+
+  <!-- Картка витрат за поточний місяць -->
+  <div class="card-white">
+    <p class="eyebrow">ВИТРАТИ ЗА {{ current_month_title }}</p>
+    <div class="flex-between" style="align-items:baseline; margin-top:0.3rem;">
+      <p class="font-mono tabular-nums" style="margin:0; font-size:1.85rem; font-weight:800;">
+        ₴{{ month_total_spent }}
+      </p>
+      <p style="margin:0; font-size:0.75rem; color:var(--text-sub);">
+        {{ month_session_count }} сес. · {{ month_total_duration }}
+      </p>
+    </div>
+  </div>
+
+  <!-- Список сесій згрупований за місяцями -->
+  {% if grouped_months %}
+    {% for group in grouped_months %}
+      <div class="space-y-2">
+        <p class="eyebrow" style="padding:0 0.25rem;">{{ group.month_title }}</p>
+        <div class="space-y-2">
+          {% for item in group.items %}
+            <div class="card-subtle flex-between" style="gap:0.75rem;">
+              <div class="flex-row" style="gap:0.875rem; min-width:0;">
+                <div style="width:40px; text-align:center; flex-shrink:0;">
+                  <p class="font-mono" style="margin:0; font-size:1rem; font-weight:800; line-height:1;">{{ item.day }}</p>
+                  <p style="margin:0.25rem 0 0; font-size:10px; font-weight:700; color:var(--text-muted); text-transform:uppercase;">{{ item.weekday }}</p>
+                </div>
+
+                <div style="min-width:0;">
+                  <p style="margin:0; font-size:0.84rem; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                    {{ item.place }}
+                  </p>
+                  <p class="font-mono" style="margin:0.2rem 0 0; font-size:0.74rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                    {{ item.plate }} · {{ item.duration }}
+                  </p>
+                </div>
+              </div>
+
+              <div style="text-align:right; flex-shrink:0;" class="space-y-1">
+                {% if item.is_grace %}
+                  <span class="badge-amber">ПІЛЬГОВИЙ ЧАС</span>
+                {% else %}
+                  <p class="font-mono" style="margin:0; font-size:0.88rem; font-weight:700;">₴{{ item.amount }}</p>
+                {% endif %}
+
+                {% if item.receipt_number %}
+                  <div>
+                    <button
+                      type="button"
+                      class="open-receipt-btn"
+                      style="padding:0; border:0; background:none; display:inline-flex; align-items:center; gap:0.25rem; font-size:0.75rem; font-weight:700; color:var(--brand-blue); cursor:pointer;"
+                      data-receipt="{{ item.receipt_number }}"
+                      data-place="{{ item.place }}"
+                      data-plate="{{ item.plate }}"
+                      data-date="{{ item.date_full }}"
+                      data-duration="{{ item.duration }}"
+                      data-method="{{ item.method }}"
+                      data-gross="{{ item.gross }}"
+                      data-discount="{{ item.discount }}"
+                      data-amount="{{ item.amount }}"
+                      data-pdf-url="{% url 'parking:receipt_pdf' item.receipt_number %}"
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                        <path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/>
+                      </svg>
+                      <span>Квитанція</span>
+                    </button>
+                  </div>
+                {% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+    {% endfor %}
+  {% else %}
+    <div class="card-subtle" style="text-align:center; padding:1.75rem 1rem;">
+      <p style="margin:0; font-size:0.84rem; font-weight:700;">Сесій за обраним фільтром немає</p>
+      <p style="margin:0.25rem 0 0; font-size:0.75rem; color:var(--text-sub);">
+        Змініть фільтр вище або завершіть першу паркувальну сесію.
+      </p>
+    </div>
+  {% endif %}
+</div>
+
+<!-- Модальне вікно перегляду електронної квитанції (як у pwa.html) -->
+<div id="history-receipt-modal" class="modal-overlay" hidden onclick="if(event.target===this)this.hidden=true">
+  <div class="modal-card screen-enter space-y-4">
+    <div class="flex-between">
+      <div>
+        <p class="eyebrow">ЕЛЕКТРОННА КВИТАНЦІЯ</p>
+        <h3 id="modal-receipt-id" class="font-mono" style="margin:0.15rem 0 0; font-size:1rem; font-weight:800;">#RX</h3>
+      </div>
+      <button type="button" class="tool-chip" onclick="document.getElementById('history-receipt-modal').hidden=true">✕</button>
+    </div>
+
+    <div style="background:var(--bg-muted); border-radius:16px; padding:1rem; font-size:0.76rem;" class="space-y-2">
+      <div class="flex-between"><span style="color:var(--text-sub);">Локація</span><strong id="modal-place"></strong></div>
+      <div class="flex-between"><span style="color:var(--text-sub);">Держномер</span><strong id="modal-plate" class="font-mono"></strong></div>
+      <div class="flex-between"><span style="color:var(--text-sub);">Час сесії</span><span id="modal-date"></span></div>
+      <div class="flex-between"><span style="color:var(--text-sub);">Тривалість</span><strong id="modal-duration" class="font-mono"></strong></div>
+      <div class="flex-between"><span style="color:var(--text-sub);">Спосіб оплати</span><strong id="modal-method"></strong></div>
+      <div class="flex-between"><span style="color:var(--text-sub);">Пільгова знижка</span><span id="modal-discount" class="font-mono" style="color:var(--emerald);"></span></div>
+      <hr class="hr-light" style="background:var(--border-strong);" />
+      <div class="flex-between" style="font-size:0.9rem; font-weight:800;">
+        <span>Сплачено</span>
+        <span id="modal-amount" class="font-mono"></span>
+      </div>
+    </div>
+
+    <div class="flex-row" style="gap:0.625rem;">
+      <a id="modal-pdf-link" href="#" class="btn-blue" style="flex:1; height:44px; font-size:0.8rem;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        <span>Завантажити PDF</span>
+      </a>
+      <button type="button" class="btn-light" style="height:44px; padding:0 1rem; font-size:0.8rem;" onclick="document.getElementById('history-receipt-modal').hidden=true">
+        Закрити
+      </button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  const modal = document.getElementById('history-receipt-modal');
+  if (!modal) return;
+
+  document.querySelectorAll('.open-receipt-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.getElementById('modal-receipt-id').textContent = '#' + btn.getAttribute('data-receipt');
+      document.getElementById('modal-place').textContent = btn.getAttribute('data-place');
+      document.getElementById('modal-plate').textContent = btn.getAttribute('data-plate');
+      document.getElementById('modal-date').textContent = btn.getAttribute('data-date');
+      document.getElementById('modal-duration').textContent = btn.getAttribute('data-duration');
+      document.getElementById('modal-method').textContent = btn.getAttribute('data-method');
+      document.getElementById('modal-discount').textContent = '−₴' + btn.getAttribute('data-discount');
+      document.getElementById('modal-amount').textContent = '₴' + btn.getAttribute('data-amount');
+      document.getElementById('modal-pdf-link').setAttribute('href', btn.getAttribute('data-pdf-url'));
+      modal.hidden = false;
+    });
+  });
+})();
+</script>
+{% endblock %}

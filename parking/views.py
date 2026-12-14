@@ -645,3 +645,129 @@ def receipt_pdf_view(request, receipt_number: str):
     response = HttpResponse(pdf_bytes, content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="receipt-{payment.receipt_number}.pdf"'
     return response
+
+
+UK_MONTHS_FULL = (
+    "",
+    "СІЧЕНЬ",
+    "ЛЮТИЙ",
+    "БЕРЕЗЕНЬ",
+    "КВІТЕНЬ",
+    "ТРАВЕНЬ",
+    "ЧЕРВЕНЬ",
+    "ЛИПЕНЬ",
+    "СЕРПЕНЬ",
+    "ВЕРЕСЕНЬ",
+    "ЖОВТЕНЬ",
+    "ЛИСТОПАД",
+    "ГРУДЕНЬ",
+)
+
+UK_MONTHS_GENITIVE = (
+    "",
+    "СІЧЕНЬ",
+    "ЛЮТИЙ",
+    "БЕРЕЗЕНЬ",
+    "КВІТЕНЬ",
+    "ТРАВЕНЬ",
+    "ЧЕРВЕНЬ",
+    "ЛИПЕНЬ",
+    "СЕРПЕНЬ",
+    "ВЕРЕСЕНЬ",
+    "ЖОВТЕНЬ",
+    "ЛИСТОПАД",
+    "ГРУДЕНЬ",
+)
+
+
+@login_required
+def history_view(request):
+    """Driver parking history screen with monthly spend summary, filters, and receipt modal."""
+    allowed_filters = {"all", "paid", "grace"}
+    current_filter = request.GET.get("filter", "all").strip().lower()
+    if current_filter not in allowed_filters:
+        current_filter = "all"
+
+    user_plates = list(request.user.vehicles.values_list("plate_number", flat=True))
+    base_qs = (
+        ParkingSession.objects.select_related("tariff")
+        .prefetch_related("payments")
+        .filter(
+            Q(user=request.user) | Q(plate_number__in=user_plates),
+            status__in=[
+                ParkingSession.Status.PAID,
+                ParkingSession.Status.CLOSED,
+                ParkingSession.Status.MANUAL_CLOSED,
+            ],
+        )
+        .order_by("-entry_time")
+    )
+
+    # Monthly spend summary for current calendar month
+    now_local = timezone.localtime()
+    month_total_spent = Decimal("0.00")
+    month_session_count = 0
+    month_total_sec = 0
+
+    all_sessions = list(base_qs)
+    for sess in all_sessions:
+        ref_dt = timezone.localtime(sess.exit_time or sess.paid_at or sess.entry_time)
+        if ref_dt.year == now_local.year and ref_dt.month == now_local.month:
+            month_total_spent += sess.amount_paid
+            month_session_count += 1
+            month_total_sec += sess.elapsed_seconds()
+
+    # Apply filter and group by month
+    grouped_dict: dict[str, list[dict]] = {}
+    for sess in all_sessions:
+        is_grace = sess.is_grace_exit or sess.amount_paid == Decimal("0.00")
+        if current_filter == "paid" and is_grace:
+            continue
+        if current_filter == "grace" and not is_grace:
+            continue
+
+        payment = sess.payments.first()
+        entry_loc = timezone.localtime(sess.entry_time)
+        end_dt = sess.exit_time or sess.paid_at or timezone.now()
+        end_loc = timezone.localtime(end_dt)
+
+        month_key = f"{UK_MONTHS_FULL[end_loc.month]} {end_loc.year}"
+        dur_sec = max(0, int((end_dt - sess.entry_time).total_seconds()))
+
+        item = {
+            "session_id": sess.id,
+            "day": f"{end_loc.day:02d}",
+            "weekday": UK_WEEKDAYS[end_loc.weekday()],
+            "place": sess.location_name,
+            "plate": sess.formatted_plate,
+            "duration": format_duration_uk(dur_sec),
+            "amount": f"{sess.amount_paid:.2f}",
+            "gross": f"{sess.gross_amount:.2f}",
+            "discount": f"{sess.discount_amount:.2f}",
+            "is_grace": is_grace,
+            "receipt_number": payment.receipt_number if payment else "",
+            "method": payment.provider_label if payment else ("Пільговий період" if is_grace else "Закрито"),
+            "date_full": f"{entry_loc.strftime('%d.%m.%Y, %H:%M')} – {end_loc.strftime('%H:%M')}",
+        }
+        grouped_dict.setdefault(month_key, []).append(item)
+
+    grouped_months = [
+        {"month_title": title, "items": items}
+        for title, items in grouped_dict.items()
+    ]
+
+    return render(
+        request,
+        "parking/history.html",
+        {
+            "current_filter": current_filter,
+            "current_month_title": UK_MONTHS_GENITIVE[now_local.month],
+            "month_total_spent": f"{month_total_spent:.2f}",
+            "month_session_count": month_session_count,
+            "month_total_duration": format_duration_uk(month_total_sec),
+            "grouped_months": grouped_months,
+            "show_bottom_nav": True,
+            "active_tab": "history",
+            "active_area": "pwa",
+        },
+    )

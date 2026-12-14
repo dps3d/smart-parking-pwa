@@ -379,3 +379,26 @@ class PaymentHubAndPdfReceiptTests(TestCase):
         payment = self.session.payments.first()
         self.assertEqual(payment.provider_label, "Картка •• 4243")
         self.assertEqual(good_resp.status_code, 302)
+
+
+
+class ParkingHistoryTests(TestCase):
+    def setUp(self):
+        self.client.post(reverse("parking:demo_login"))
+
+    def test_history_renders_all_paid_and_grace_filters(self):
+        all_resp = self.client.get(reverse("parking:history"))
+        self.assertEqual(all_resp.status_code, 200)
+        self.assertContains(all_resp, "Минулі сесії")
+        self.assertContains(all_resp, "RX-2612-44A1")
+        self.assertContains(all_resp, "ПІЛЬГОВИЙ ЧАС")
+
+        paid_resp = self.client.get(reverse("parking:history") + "?filter=paid")
+        self.assertEqual(paid_resp.status_code, 200)
+        self.assertContains(paid_resp, "RX-2612-44A1")
+        self.assertNotContains(paid_resp, "RX-2612-21C0")
+
+        grace_resp = self.client.get(reverse("parking:history") + "?filter=grace")
+        self.assertEqual(grace_resp.status_code, 200)
+        self.assertContains(grace_resp, "RX-2612-21C0")
+        self.assertNotContains(grace_resp, "RX-2612-44A1")

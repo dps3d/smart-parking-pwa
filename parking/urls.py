@@ -5,6 +5,7 @@ app_name = "parking"
 
 urlpatterns = [
     path("", views.dashboard_view, name="dashboard"),
+    path("history/", views.history_view, name="history"),
     path("sessions/<int:session_id>/pay/", views.pay_session_view, name="pay_session"),
     path("receipts/<str:receipt_number>/success/", views.payment_success_view, name="payment_success"),
     path("receipts/<str:receipt_number>/pdf/", views.receipt_pdf_view, name="receipt_pdf"),
