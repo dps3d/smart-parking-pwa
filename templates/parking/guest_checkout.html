@@ -35,6 +35,7 @@
         З міркувань безпеки кожен QR-код на виїзній стійці є одноразовим і діє 5 хвилин. Для нової спроби під’їдьте до виїзної стійки X-01 або скористайтесь POS-терміналом.
       </p>
 
+      {% if validation_inspector_enabled %}
       <div class="space-y-2">
         <form method="post" action="{% url 'parking:demo_refresh_guest_qr' %}" style="margin:0;">
           {% csrf_token %}
@@ -42,10 +43,11 @@
             Згенерувати новий демо-QR (/q/demo9f3a/)
           </button>
         </form>
-        <a href="/simulator/" class="btn-light" style="width:100%; height:44px; font-size:0.8rem;">
+        <a href="{% url 'parking:simulator' %}" class="btn-light" style="width:100%; height:44px; font-size:0.8rem;">
           Перейти в симулятор стійок
         </a>
       </div>
+      {% endif %}
     </div>
 
   {% else %}

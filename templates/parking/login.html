@@ -13,7 +13,8 @@
     </div>
   </div>
 
-  <!-- Швидкий демо-вхід в один клік для показу викладачам -->
+  {% if validation_inspector_enabled %}
+  <!-- Швидкий демо-вхід в один клік для показу викладачам (тільки у DEV-режимі) -->
   <div class="card-dark-session space-y-3">
     <div class="flex-between">
       <span class="badge-active">ДЕМО ДЛЯ ЗАХИСТУ</span>
@@ -29,6 +30,7 @@
       </button>
     </form>
   </div>
+  {% endif %}
 
   <!-- Форма входу за Email та паролем -->
   <div class="card-white-lg space-y-4">

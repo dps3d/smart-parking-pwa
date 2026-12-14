@@ -35,20 +35,27 @@
   <!-- Sticky Top Bar (pwa.html layout) -->
   <header class="top-header {% block header_class %}{% endblock %}">
     <div class="top-header-inner">
-      <div class="mode-Seg">
-        <a href="{% url 'parking:dashboard' %}" class="mode-btn {% if active_area == 'pwa' %}active-dark{% endif %}">
-          Водій (PWA)
+      {% if validation_inspector_enabled %}
+        <div class="mode-Seg">
+          <a href="{% url 'parking:dashboard' %}" class="mode-btn {% if active_area == 'pwa' %}active-dark{% endif %}">
+            Водій (PWA)
+          </a>
+          <a href="{% url 'parking:guest_qr_checkout' 'demo9f3a' %}" class="mode-btn {% if active_area == 'guest' %}active-blue{% endif %}">
+            Гість (QR)
+          </a>
+          <a href="{% url 'parking:simulator' %}" class="mode-btn {% if active_area == 'simulator' %}active-dark{% endif %}">
+            Стійки
+          </a>
+          <a href="{% url 'parking:dispatcher' %}" class="mode-btn {% if active_area == 'dispatcher' %}active-dark{% endif %}">
+            Диспетчер
+          </a>
+        </div>
+      {% else %}
+        <a href="{% url 'parking:dashboard' %}" class="flex-row" style="gap:0.55rem;">
+          <div class="logo-square" style="width:32px; height:32px; border-radius:10px; font-size:0.85rem;">P</div>
+          <span style="font-weight:800; font-size:0.9rem; letter-spacing:-0.02em;">{{ parking_brand }}</span>
         </a>
-        <a href="{% url 'parking:guest_qr_checkout' 'demo9f3a' %}" class="mode-btn {% if active_area == 'guest' %}active-blue{% endif %}">
-          Гість (QR)
-        </a>
-        <a href="{% url 'parking:simulator' %}" class="mode-btn {% if active_area == 'simulator' %}active-dark{% endif %}">
-          Стійки
-        </a>
-        <a href="{% url 'parking:dispatcher' %}" class="mode-btn {% if active_area == 'dispatcher' %}active-dark{% endif %}">
-          Диспетчер
-        </a>
-      </div>
+      {% endif %}
 
       <div class="header-tools">
         {% if validation_inspector_enabled %}

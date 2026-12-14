@@ -206,7 +206,8 @@
       </p>
     {% endif %}
 
-    <!-- Швидке демо-скидання заїзду з 00:00 для показу викладачам -->
+    {% if validation_inspector_enabled %}
+    <!-- Швидке демо-скидання заїзду з 00:00 для показу викладачам (тільки у DEV-режимі) -->
     <div class="flex-between" style="padding:0 0.25rem;">
       <span style="font-size:0.72rem; color:var(--text-muted);">Демо-керування сесією:</span>
       <form method="post" action="{% url 'parking:demo_simulate_entry' %}" style="margin:0;">
@@ -214,6 +215,7 @@
         <button type="submit" class="tool-chip">+ Новий заїзд з 00:00</button>
       </form>
     </div>
+    {% endif %}
 
   {% else %}
     <!-- Стан: Активної сесії немає (авто поза паркінгом) -->
@@ -247,15 +249,15 @@
         </div>
       </div>
 
-      {% if default_vehicle %}
+      {% if default_vehicle and validation_inspector_enabled %}
         <form method="post" action="{% url 'parking:demo_simulate_entry' %}">
           {% csrf_token %}
           <button type="submit" class="btn-blue" style="height:48px;">
             + Зімітувати заїзд {{ default_vehicle.formatted_plate }} (Ворота E-01)
           </button>
         </form>
-      {% else %}
-        <a href="/vehicles/" class="btn-blue" style="height:48px;">
+      {% elif not default_vehicle %}
+        <a href="{% url 'parking:vehicles' %}" class="btn-blue" style="height:48px;">
           Прив’язати держномер авто
         </a>
       {% endif %}

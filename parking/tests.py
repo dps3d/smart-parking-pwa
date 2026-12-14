@@ -114,11 +114,39 @@ class StrictValidatorsAndInspectorTests(TestCase):
 
     @override_settings(VALIDATION_INSPECTOR_ENABLED=False)
     def test_validation_inspector_completely_stripped_in_prod(self):
-        resp = self.client.get(reverse("parking:register"))
-        self.assertEqual(resp.status_code, 200)
-        self.assertNotContains(resp, "validation_inspector.js")
-        self.assertNotContains(resp, "global-validation-modal")
-        self.assertNotContains(resp, "data-live-inspector")
+        call_command("seed_demo")
+
+        # Anonymous screens: login, register, expired guest QR
+        for url in [
+            reverse("parking:login"),
+            reverse("parking:register"),
+            reverse("parking:guest_qr_checkout", args=["unknown-token"]),
+        ]:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertNotContains(resp, "validation_inspector.js")
+            self.assertNotContains(resp, "global-validation-modal")
+            self.assertNotContains(resp, "data-live-inspector")
+            self.assertNotContains(resp, "ДЕМО ДЛЯ ЗАХИСТУ")
+            self.assertNotContains(resp, "Згенерувати новий демо-QR")
+            self.assertNotContains(resp, "Гість (QR)")
+
+        # Authenticated driver screens + simulator + dispatcher
+        driver = User.objects.get(email="oleg@bosco.lviv.ua")
+        self.client.force_login(driver)
+        for url in [
+            reverse("parking:dashboard"),
+            reverse("parking:vehicles"),
+            reverse("parking:history"),
+            reverse("parking:simulator"),
+            reverse("parking:dispatcher"),
+        ]:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertNotContains(resp, "validation_inspector.js")
+            self.assertNotContains(resp, "global-validation-modal")
+            self.assertNotContains(resp, "data-live-inspector")
+            self.assertNotContains(resp, "Демо-керування сесією")
 
 
 class AuthenticationAndDashboardTests(TestCase):
