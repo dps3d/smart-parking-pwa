@@ -12,6 +12,11 @@ urlpatterns = [
     path("q/<str:token>/", views.guest_qr_checkout_view, name="guest_qr_checkout"),
     path("q/<str:token>/pay/", views.guest_qr_pay_view, name="guest_qr_pay"),
     path("demo/refresh-guest-qr/", views.demo_refresh_guest_qr_view, name="demo_refresh_guest_qr"),
+    path("simulator/", views.simulator_view, name="simulator"),
+    path("simulator/entry/", views.simulator_entry_view, name="simulator_entry"),
+    path("simulator/exit/", views.simulator_exit_view, name="simulator_exit"),
+    path("simulator/pos-pay/<int:session_id>/", views.simulator_pos_pay_view, name="simulator_pos_pay"),
+    path("simulator/passed/<int:session_id>/", views.simulator_passed_view, name="simulator_passed"),
     path("vehicles/", views.vehicles_view, name="vehicles"),
     path("vehicles/<int:vehicle_id>/default/", views.vehicle_set_default_view, name="vehicle_set_default"),
     path("vehicles/<int:vehicle_id>/delete/", views.vehicle_delete_view, name="vehicle_delete"),
@@ -27,4 +32,5 @@ urlpatterns = [
     path("api/v1/health/", views.healthcheck, name="healthcheck"),
     path("api/v1/pwa/sessions/active/", views.active_session_api, name="api_active_session"),
     path("api/v1/qr/<str:token>/", views.api_qr_session_view, name="api_qr_session"),
+    path("api/v1/gates/exit/status/<int:session_id>/", views.api_exit_gate_status_view, name="api_exit_gate_status"),
 ]

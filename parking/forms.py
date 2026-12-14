@@ -375,3 +375,54 @@ class CheckoutPaymentForm(forms.Form):
             cleaned["card_last4"] = ""
 
         return cleaned
+
+
+
+class GateScanForm(forms.Form):
+    """Validates license plate scanned by Entry (E-01) or Exit (X-01) gate simulator."""
+
+    BACKDATE_CHOICES = (
+        ("0", "Щойно (0 хв — пільговий час)"),
+        ("45", "45 хв тому (потрібна оплата)"),
+        ("138", "2 год 18 хв тому (потрібна оплата)"),
+    )
+
+    plate_number = forms.CharField(
+        label="Держномер авто (ANPR)",
+        required=False,
+        max_length=16,
+        widget=forms.TextInput(
+            attrs={
+                "class": "input-field font-mono",
+                "placeholder": "BC 1234 AA",
+                "autocomplete": "off",
+                "style": "text-transform:uppercase; letter-spacing:0.06em;",
+                "data-validate": "plate_number",
+            }
+        ),
+    )
+    backdate_minutes = forms.ChoiceField(
+        label="Імітація часу заїзду (для тесту)",
+        required=False,
+        choices=BACKDATE_CHOICES,
+        initial="0",
+        widget=forms.Select(attrs={"class": "input-field"}),
+    )
+
+    def __init__(self, *args, **kwargs):
+        self.validation_reports = []
+        super().__init__(*args, **kwargs)
+
+    def clean(self):
+        cleaned = super().clean()
+        plate_rep = validate_ua_plate_detailed(cleaned.get("plate_number") or "")
+        self.validation_reports = [plate_rep]
+        if not plate_rep["valid"]:
+            self.add_error("plate_number", plate_rep["errors"][0])
+        else:
+            cleaned["plate_number"] = plate_rep["normalized"]
+        try:
+            cleaned["backdate_int"] = max(0, int(cleaned.get("backdate_minutes") or "0"))
+        except ValueError:
+            cleaned["backdate_int"] = 0
+        return cleaned

@@ -14,11 +14,11 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from .forms import AddVehicleForm, CheckoutPaymentForm, DriverLoginForm, DriverRegistrationForm
+from .forms import AddVehicleForm, CheckoutPaymentForm, DriverLoginForm, DriverRegistrationForm, GateScanForm
 from .models import GateEvent, NotificationPreference, ParkingSession, Payment, QRToken, Tariff, Vehicle
 from .pdf_receipt import build_receipt_pdf_bytes
 from .services import settle_session_payment
-from .utils import format_duration_uk
+from .utils import format_duration_uk, generate_qr_svg_data_uri, normalize_plate
 
 User = get_user_model()
 
@@ -981,3 +981,298 @@ def demo_refresh_guest_qr_view(request):
     )
     messages.info(request, "Свіжий одноразовий QR-код (/q/demo9f3a/) готовий до оплати.")
     return redirect("parking:guest_qr_checkout", token="demo9f3a")
+
+
+
+def _build_simulator_context(
+    request,
+    entry_form=None,
+    entry_result=None,
+    exit_session=None,
+    exit_plate_value="",
+):
+    tariff = Tariff.get_active()
+    open_sessions = list(
+        ParkingSession.objects.select_related("tariff", "user")
+        .filter(status__in=ParkingSession.OPEN_STATUSES)
+        .order_by("-entry_time")
+    )
+    recent_events = list(GateEvent.objects.all()[:8])
+
+    exit_mode = "idle"
+    exit_open_reason = ""
+    exit_fee = None
+    exit_duration_text = ""
+    exit_qr = None
+    exit_qr_svg = ""
+
+    if exit_session is not None:
+        now = timezone.now()
+        exit_fee = exit_session.calculate_fee_breakdown(now)
+        exit_duration_text = format_duration_uk(exit_fee["elapsed_seconds"])
+
+        if exit_session.status == ParkingSession.Status.CLOSED:
+            exit_mode = "open"
+            exit_open_reason = (
+                "Пільговий виїзд (₴0.00) — сесію закрито"
+                if exit_session.is_grace_exit
+                else "Оплачено — проїзд підтверджено (CLOSED)"
+            )
+        elif exit_session.has_valid_exit_window(now):
+            exit_mode = "open"
+            last_pay = exit_session.payments.first()
+            method_txt = f" ({last_pay.provider_label})" if last_pay else ""
+            exit_open_reason = f"Сесію оплачено{method_txt} — шлагбаум X-01 відкрито!"
+        elif exit_fee["in_grace_period"] or exit_fee["amount_due"] == Decimal("0.00"):
+            exit_mode = "open"
+            exit_open_reason = f"Пільговий період ({tariff.free_minutes} хв) — вільний виїзд!"
+        else:
+            exit_mode = "payment_required"
+            exit_qr = (
+                exit_session.qr_tokens.filter(
+                    used_at__isnull=True,
+                    is_invalidated=False,
+                    expires_at__gt=now,
+                )
+                .order_by("-created_at")
+                .first()
+            )
+            if exit_qr is None:
+                exit_qr = QRToken.issue_for_session(
+                    exit_session, exit_fee["amount_due"], gate_id="X-01"
+                )
+            qr_url = request.build_absolute_uri(f"/q/{exit_qr.token}/")
+            exit_qr_svg = generate_qr_svg_data_uri(qr_url)
+
+    return {
+        "tariff": tariff,
+        "entry_form": entry_form or GateScanForm(),
+        "entry_result": entry_result,
+        "exit_session": exit_session,
+        "exit_mode": exit_mode,
+        "exit_open_reason": exit_open_reason,
+        "exit_fee": exit_fee,
+        "exit_duration_text": exit_duration_text,
+        "exit_qr": exit_qr,
+        "exit_qr_svg": exit_qr_svg,
+        "exit_plate_value": exit_plate_value,
+        "open_sessions": open_sessions,
+        "recent_events": recent_events,
+        "show_bottom_nav": False,
+        "active_area": "simulator",
+    }
+
+
+def simulator_view(request):
+    """Interactive ESP32 Entry/Exit gate + POS terminal simulator (/simulator/)."""
+    entry_result = None
+    exit_session = None
+
+    entry_id = request.GET.get("entry_session")
+    if entry_id and entry_id.isdigit():
+        entry_result = ParkingSession.objects.select_related("user", "tariff").filter(
+            id=int(entry_id)
+        ).first()
+
+    exit_id = request.GET.get("exit_session")
+    if exit_id and exit_id.isdigit():
+        exit_session = ParkingSession.objects.select_related("user", "tariff").filter(
+            id=int(exit_id)
+        ).first()
+
+    ctx = _build_simulator_context(
+        request, entry_result=entry_result, exit_session=exit_session
+    )
+    return render(request, "parking/simulator.html", ctx)
+
+
+@require_POST
+def simulator_entry_view(request):
+    """Simulate ANPR scan at Entry Gate E-01 (validates DSTU plate, opens barrier)."""
+    form = GateScanForm(request.POST)
+    if not form.is_valid():
+        ctx = _build_simulator_context(request, entry_form=form)
+        return render(request, "parking/simulator.html", ctx)
+
+    plate = form.cleaned_data["plate_number"]
+    backdate_min = form.cleaned_data["backdate_int"]
+    now = timezone.now()
+
+    existing = ParkingSession.objects.filter(
+        plate_number=plate, status__in=ParkingSession.OPEN_STATUSES
+    ).first()
+    if existing:
+        messages.warning(
+            request,
+            f"Авто {existing.formatted_plate} вже має відкриту сесію #{existing.id} на паркінгу.",
+        )
+        return redirect(f"/simulator/?entry_session={existing.id}")
+
+    vehicle = Vehicle.objects.select_related("user").filter(plate_number=plate).first()
+    tariff = Tariff.get_active()
+    entry_dt = now - timedelta(minutes=backdate_min)
+
+    session = ParkingSession.objects.create(
+        plate_number=plate,
+        user=vehicle.user if vehicle else None,
+        vehicle=vehicle,
+        tariff=tariff,
+        status=ParkingSession.Status.ACTIVE,
+        entry_gate="E-01",
+        anpr_confidence=Decimal("99.40"),
+        entry_time=entry_dt,
+    )
+    GateEvent.objects.create(
+        gate_id="E-01",
+        direction=GateEvent.Direction.ENTRY,
+        event_type=GateEvent.EventType.BARRIER_OPEN,
+        plate_number=plate,
+        session=session,
+        message=f"ANPR 99.4% — в’їзд дозволено (сесія #{session.id})",
+        created_at=now,
+    )
+    messages.success(request, f"Ворота E-01: шлагбаум відкрито для {session.formatted_plate}!")
+    return redirect(f"/simulator/?entry_session={session.id}")
+
+
+@require_POST
+def simulator_exit_view(request):
+    """Simulate ANPR scan at Exit Gate X-01 (OPEN if grace/paid, else issue one-time QR)."""
+    raw_plate = request.POST.get("plate_number") or ""
+    norm = normalize_plate(raw_plate)
+    if len(norm) < 4:
+        messages.error(request, "Введіть коректний номер авто для виїзної стійки X-01.")
+        return redirect("parking:simulator")
+
+    session = (
+        ParkingSession.objects.select_related("tariff", "user")
+        .filter(plate_number=norm, status__in=ParkingSession.OPEN_STATUSES)
+        .order_by("-entry_time")
+        .first()
+    )
+    if not session:
+        messages.error(request, f"Відкритої паркувальної сесії для номера {norm} не знайдено.")
+        return redirect("parking:simulator")
+
+    now = timezone.now()
+    fee = session.calculate_fee_breakdown(now)
+    session.exit_gate = "X-01"
+
+    if session.has_valid_exit_window(now):
+        session.save(update_fields=["exit_gate", "updated_at"])
+        GateEvent.objects.create(
+            gate_id="X-01",
+            direction=GateEvent.Direction.EXIT,
+            event_type=GateEvent.EventType.BARRIER_OPEN,
+            plate_number=session.plate_number,
+            session=session,
+            message="Попередньо оплачено у PWA — автоматичне відкриття X-01",
+            created_at=now,
+        )
+        messages.success(request, f"Ворота X-01: {session.formatted_plate} вже оплачено — OPEN!")
+    elif fee["in_grace_period"] or fee["amount_due"] == Decimal("0.00"):
+        settle_session_payment(
+            session=session,
+            channel=Payment.Channel.GRACE,
+            method_key="grace",
+            close_session=True,
+        )
+        messages.success(request, f"Ворота X-01: пільговий період для {session.formatted_plate} — OPEN!")
+    else:
+        session.status = ParkingSession.Status.PAYMENT_REQUIRED
+        session.save(update_fields=["status", "exit_gate", "updated_at"])
+        qr = QRToken.issue_for_session(session, fee["amount_due"], gate_id="X-01")
+        GateEvent.objects.create(
+            gate_id="X-01",
+            direction=GateEvent.Direction.EXIT,
+            event_type=GateEvent.EventType.PAYMENT_PROMPT,
+            plate_number=session.plate_number,
+            session=session,
+            message=f"Потрібна оплата ₴{fee['amount_due']} (QR /q/{qr.token} або POS)",
+            created_at=now,
+        )
+        messages.info(
+            request,
+            f"Ворота X-01: до сплати ₴{fee['amount_due']}. Згенеровано одноразовий QR /q/{qr.token}.",
+        )
+
+    return redirect(f"/simulator/?exit_session={session.id}")
+
+
+@require_POST
+def simulator_pos_pay_view(request, session_id: int):
+    """Simulate contactless card / NFC tap on the Exit Gate POS terminal."""
+    session = get_object_or_404(ParkingSession.objects.select_related("tariff"), id=session_id)
+    if session.is_open and not session.has_valid_exit_window():
+        payment = settle_session_payment(
+            session=session,
+            channel=Payment.Channel.POS,
+            method_key="pos",
+            close_session=False,
+        )
+        messages.success(
+            request,
+            f"POS NFC: оплачено ₴{payment.amount} (#{payment.receipt_number}) — шлагбаум X-01 OPEN!",
+        )
+    return redirect(f"/simulator/?exit_session={session.id}")
+
+
+@require_POST
+def simulator_passed_view(request, session_id: int):
+    """Simulate IR photocell vehicle pass (CLOSED) or entry rollback (CANCELLED)."""
+    session = get_object_or_404(ParkingSession, id=session_id)
+    action = request.POST.get("action")
+    now = timezone.now()
+
+    if action == "cancel_entry" and session.is_open:
+        session.status = ParkingSession.Status.CANCELLED
+        session.exit_time = now
+        session.notes = "Авто здало назад на в’їзді (фотоелемент не спрацював)"
+        session.save(update_fields=["status", "exit_time", "notes", "updated_at"])
+        GateEvent.objects.create(
+            gate_id=session.entry_gate,
+            direction=GateEvent.Direction.ENTRY,
+            event_type=GateEvent.EventType.CANCELLED,
+            plate_number=session.plate_number,
+            session=session,
+            message="Авто здало назад — сесію скасовано (CANCELLED)",
+            created_at=now,
+        )
+        messages.info(request, f"Сесію #{session.id} скасовано (авто не заїхало).")
+        return redirect("parking:simulator")
+
+    if action == "confirm_exit" and session.status != ParkingSession.Status.CLOSED:
+        session.status = ParkingSession.Status.CLOSED
+        session.exit_time = now
+        session.exit_gate = session.exit_gate or "X-01"
+        session.save(update_fields=["status", "exit_time", "exit_gate", "updated_at"])
+        GateEvent.objects.create(
+            gate_id=session.exit_gate,
+            direction=GateEvent.Direction.EXIT,
+            event_type=GateEvent.EventType.VEHICLE_PASSED,
+            plate_number=session.plate_number,
+            session=session,
+            message="ІЧ-фотоелемент підтвердив виїзд — сесію CLOSED",
+            created_at=now,
+        )
+        messages.success(request, f"Авто {session.formatted_plate} виїхало (CLOSED).")
+        return redirect(f"/simulator/?exit_session={session.id}")
+
+    return redirect("parking:simulator")
+
+
+def api_exit_gate_status_view(request, session_id: int):
+    """Polling endpoint for simulated Exit Gate X-01 TFT screen (detects QR/PWA payment)."""
+    session = get_object_or_404(ParkingSession.objects.select_related("tariff"), id=session_id)
+    now = timezone.now()
+    can_open = (
+        session.status == ParkingSession.Status.CLOSED
+        or session.has_valid_exit_window(now)
+    )
+    return JsonResponse(
+        {
+            "session_id": session.id,
+            "status": session.status,
+            "action": "OPEN" if can_open else "SHOW_PAYMENT",
+        }
+    )

@@ -1,0 +1,348 @@
+{% extends "base.html" %}
+
+{% block title %}Симулятор стійок ESP32 / POS — Bosco Lviv Parking{% endblock %}
+{% block header_class %}wide{% endblock %}
+{% block main_class %}wide{% endblock %}
+
+{% block extra_head %}
+<style>
+  .sim-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+  }
+  @media (min-width: 820px) {
+    .sim-grid {
+      grid-template-columns: 1fr 1fr;
+      align-items: start;
+    }
+  }
+  .tft-screen {
+    background: #0B101B;
+    color: #F8FAFC;
+    border: 2px solid #1E293B;
+    border-radius: 20px;
+    padding: 1.15rem 1.2rem;
+  }
+  .qr-frame {
+    background: #FFFFFF;
+    padding: 0.75rem;
+    border-radius: 14px;
+    width: 176px;
+    height: 176px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .qr-frame img {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .preset-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="screen-enter space-y-5">
+  <!-- Заголовок стенду -->
+  <div class="flex-between" style="flex-wrap:wrap;">
+    <div>
+      <p class="eyebrow">СТЕНД-ЗАГЛУШКА ОБЛАДНАННЯ (ESP32-S3 CAM + TFT + POS)</p>
+      <h1 class="h1-title">Симулятор в’їзної та виїзної стійок</h1>
+    </div>
+    <span class="font-mono" style="font-size:0.74rem; color:var(--text-sub); padding:0.35rem 0.75rem; border-radius:999px; background:var(--bg-card); border:1px solid var(--border-card);">
+      Тариф: ₴{{ tariff.hourly_rate|floatformat:0 }}/год · {{ tariff.free_minutes }} хв пільга
+    </span>
+  </div>
+
+  <!-- Дві стійки поруч (E-01 В'їзд та X-01 Виїзд) -->
+  <div class="sim-grid">
+    <!-- ==================== В'ЇЗНА СТІЙКА E-01 ==================== -->
+    <section class="card-white space-y-4">
+      <div class="flex-between">
+        <div>
+          <p class="eyebrow">В’ЇЗНА СТІЙКА · FREE-FLOW ANPR</p>
+          <h2 style="margin:0.15rem 0 0; font-size:1.1rem; font-weight:800;">Ворота E-01</h2>
+        </div>
+        <span class="badge-active">ONLINE</span>
+      </div>
+
+      <!-- Імітований TFT-дисплей в'їзної стійки -->
+      <div class="tft-screen space-y-3">
+        <div class="flex-between">
+          <span class="font-mono" style="font-size:10px; color:#94A3B8; letter-spacing:0.06em;">TFT 2.8" · ENTRY GATE E-01</span>
+          <span class="font-mono" style="font-size:10px; color:#34D399;">JSN-SR04T READY</span>
+        </div>
+
+        {% if entry_result %}
+          <div class="flex-between" style="padding:0.4rem 0;">
+            {% include "parking/includes/plate_badge.html" with plate=entry_result.formatted_plate size="lg" %}
+            <span class="badge-paid">ШЛАГБАУМ OPEN</span>
+          </div>
+          <p style="margin:0; font-size:0.84rem; font-weight:700; color:#FFFFFF;">
+            Проїзд дозволено! Сесію #{{ entry_result.id }} відкрито.
+          </p>
+          <p class="font-mono" style="margin:0; font-size:0.72rem; color:#94A3B8;">
+            В’їзд: {{ entry_result.entry_time|date:"H:i:s" }} ·
+            {% if entry_result.user %}Прив’язано до PWA ({{ entry_result.user.first_name|default:entry_result.user.username }}){% else %}Гостьовий заїзд (без PWA){% endif %}
+          </p>
+          <form method="post" action="{% url 'parking:simulator_passed' entry_result.id %}" style="margin:0; padding-top:0.25rem;">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="cancel_entry" />
+            <button type="submit" class="tool-chip" style="background:#1E293B; color:#F8FAFC; border-color:#334155;">
+              ↩ Імітувати: авто здало назад (CANCELLED)
+            </button>
+          </form>
+        {% else %}
+          <p style="margin:0.5rem 0; font-size:0.84rem; color:#94A3B8;">
+            Очікування під’їзду автомобіля до шлагбаума E-01...
+          </p>
+        {% endif %}
+      </div>
+
+      <!-- Форма сканування номера на в'їзді -->
+      <form id="sim-entry-form" method="post" action="{% url 'parking:simulator_entry' %}" novalidate class="space-y-3">
+        {% csrf_token %}
+        <div>
+          <label class="input-label" for="id_entry_plate">Держномер авто (ANPR-камера E-01)</label>
+          <input
+            id="id_entry_plate"
+            type="text"
+            name="plate_number"
+            value="{{ entry_form.plate_number.value|default:'' }}"
+            placeholder="BC 1234 AA"
+            maxlength="16"
+            class="input-field font-mono"
+            style="text-transform:uppercase; letter-spacing:0.06em;"
+            data-validate="plate_number"
+          />
+          {% if entry_form.plate_number.errors %}
+            <p style="margin:0.25rem 0 0; font-size:0.73rem; color:var(--rose); font-weight:600;">
+              {{ entry_form.plate_number.errors.0 }}
+            </p>
+          {% endif %}
+        </div>
+
+        <div class="preset-row">
+          <button type="button" class="tool-chip font-mono" onclick="setEntryPlate('BC 1234 AA')">BC 1234 AA (PWA)</button>
+          <button type="button" class="tool-chip font-mono" onclick="setEntryPlate('AA 0512 KP')">AA 0512 KP (Гість)</button>
+          <button type="button" class="tool-chip font-mono" onclick="setEntryPlate('KA 8821 YA')">KA 8821 YA (EV)</button>
+        </div>
+
+        <div>
+          <label class="input-label" for="{{ entry_form.backdate_minutes.id_for_label }}">Час заїзду (щоб одразу тестувати оплату)</label>
+          {{ entry_form.backdate_minutes }}
+        </div>
+
+        <button type="submit" class="btn-blue" style="height:48px; font-size:0.86rem;">
+          Зімітувати в’їзд через камеру E-01
+        </button>
+      </form>
+
+      {% include "parking/includes/validation_panel.html" with form=entry_form target_form_id="sim-entry-form" %}
+    </section>
+
+    <!-- ==================== ВИЇЗНА СТІЙКА X-01 ==================== -->
+    <section class="card-white space-y-4">
+      <div class="flex-between">
+        <div>
+          <p class="eyebrow">ВИЇЗНА СТІЙКА · QR + POS-ТЕРМІНАЛ</p>
+          <h2 style="margin:0.15rem 0 0; font-size:1.1rem; font-weight:800;">Ворота X-01</h2>
+        </div>
+        <span class="badge-amber">TFT + POS</span>
+      </div>
+
+      <!-- Імітований TFT-дисплей виїзної стійки -->
+      <div
+        id="exit-tft-screen"
+        class="tft-screen space-y-3"
+        {% if exit_session and exit_mode == 'payment_required' %}
+          data-poll-session="{{ exit_session.id }}"
+        {% endif %}
+      >
+        <div class="flex-between">
+          <span class="font-mono" style="font-size:10px; color:#94A3B8; letter-spacing:0.06em;">TFT 3.5" · EXIT GATE X-01</span>
+          <span id="exit-mqtt-badge" class="font-mono" style="font-size:10px; color:{% if exit_mode == 'open' %}#34D399{% elif exit_mode == 'payment_required' %}#FBBF24{% else %}#94A3B8{% endif %};">
+            {% if exit_mode == 'open' %}MQTT: OPEN{% elif exit_mode == 'payment_required' %}ОЧІКУВАННЯ ОПЛАТИ{% else %}IDLE{% endif %}
+          </span>
+        </div>
+
+        {% if exit_mode == 'open' and exit_session %}
+          <div class="flex-between">
+            {% include "parking/includes/plate_badge.html" with plate=exit_session.formatted_plate size="lg" %}
+            <span class="badge-paid">ШЛАГБАУМ OPEN</span>
+          </div>
+          <p style="margin:0; font-size:0.9rem; font-weight:800; color:#34D399;">
+            ✓ {{ exit_open_reason }}
+          </p>
+          <p style="margin:0; font-size:0.75rem; color:#94A3B8;">
+            Щасливої дороги! Після перетину ІЧ-фотоелемента сесія переходить у статус CLOSED.
+          </p>
+          {% if exit_session.status != 'CLOSED' %}
+            <form method="post" action="{% url 'parking:simulator_passed' exit_session.id %}" style="margin:0;">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="confirm_exit" />
+              <button type="submit" class="btn-blue" style="height:40px; font-size:0.78rem; background:#059669; box-shadow:none;">
+                Підтвердити проїзд фотоелемента (CLOSED)
+              </button>
+            </form>
+          {% endif %}
+
+        {% elif exit_mode == 'payment_required' and exit_session and exit_qr %}
+          <div style="display:flex; flex-wrap:wrap; gap:1rem; align-items:center; justify-content:space-between;">
+            <div class="space-y-2" style="flex:1; min-width:170px;">
+              {% include "parking/includes/plate_badge.html" with plate=exit_session.formatted_plate size="lg" %}
+              <div>
+                <p style="margin:0; font-size:10px; color:#94A3B8; text-transform:uppercase;">ДО СПЛАТИ</p>
+                <p class="font-mono" style="margin:0.1rem 0 0; font-size:2rem; font-weight:800; color:#FFFFFF; line-height:1;">
+                  ₴{{ exit_fee.amount_due }}
+                </p>
+              </div>
+              <p class="font-mono" style="margin:0; font-size:0.72rem; color:#94A3B8;">
+                Час: {{ exit_duration_text }} · Код /q/{{ exit_qr.token }}
+              </p>
+              <a
+                href="{% url 'parking:guest_qr_checkout' exit_qr.token %}"
+                target="_blank"
+                style="display:inline-block; font-size:0.74rem; font-weight:700; color:#60A5FA; text-decoration:underline;"
+              >
+                Відкрити сторінку QR у новій вкладці ↗
+              </a>
+            </div>
+
+            <!-- Справжній сканований QR-код -->
+            <div class="qr-frame" title="Відскануйте камерою смартфона">
+              <img src="{{ exit_qr_svg }}" alt="Одноразовий QR-код оплати" />
+            </div>
+          </div>
+
+          <p style="margin:0; font-size:0.72rem; color:#94A3B8;">
+            Відскануйте QR смартфоном (або відкрийте посилання) — щойно ви натиснете «Оплатити», цей екран автоматично відкриє шлагбаум. Або оплатіть карткою через POS нижче:
+          </p>
+
+          <!-- Кнопка імітації POS-термінала NFC -->
+          <form method="post" action="{% url 'parking:simulator_pos_pay' exit_session.id %}" style="margin:0;">
+            {% csrf_token %}
+            <button type="submit" class="btn-blue" style="height:44px; font-size:0.8rem;">
+              Прикласти картку / NFC до POS-термінала (₴{{ exit_fee.amount_due }})
+            </button>
+          </form>
+
+        {% else %}
+          <p style="margin:0.5rem 0; font-size:0.84rem; color:#94A3B8;">
+            Оберіть авто з активних на паркінгу нижче або введіть номер, щоб зімітувати під’їзд до виїзду X-01.
+          </p>
+        {% endif %}
+      </div>
+
+      <!-- Форма під'їзду авто на виїзд -->
+      <form id="sim-exit-form" method="post" action="{% url 'parking:simulator_exit' %}" novalidate class="space-y-3">
+        {% csrf_token %}
+        <div>
+          <label class="input-label" for="id_exit_plate">Держномер авто біля виїзної стійки X-01</label>
+          <div class="flex-row" style="gap:0.5rem;">
+            <input
+              id="id_exit_plate"
+              type="text"
+              name="plate_number"
+              value="{{ exit_plate_value|default:'' }}"
+              placeholder="AA 0512 KP"
+              maxlength="16"
+              class="input-field font-mono"
+              style="flex:1; text-transform:uppercase; letter-spacing:0.06em;"
+              data-validate="plate_number"
+            />
+            <button type="submit" class="btn-dark" style="height:48px; padding:0 1.15rem; flex-shrink:0;">
+              Сканувати X-01
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <!-- Швидкий вибір авто, які зараз на паркінгу -->
+      <div class="space-y-2">
+        <p class="eyebrow">ЗАРАЗ НА ПАРКІНГУ ({{ open_sessions|length }})</p>
+        {% if open_sessions %}
+          <div class="preset-row">
+            {% for s in open_sessions %}
+              <form method="post" action="{% url 'parking:simulator_exit' %}" style="margin:0;">
+                {% csrf_token %}
+                <input type="hidden" name="plate_number" value="{{ s.plate_number }}" />
+                <button type="submit" class="tool-chip font-mono" title="Направити на виїзд X-01">
+                  {{ s.formatted_plate }} · {{ s.status }} →
+                </button>
+              </form>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p style="margin:0; font-size:0.75rem; color:var(--text-muted);">Наразі відкритих сесій немає — проведіть авто через в’їзд E-01.</p>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+
+  <!-- Останні події стійок (журнал GateEvent) -->
+  <div class="card-white space-y-3">
+    <div class="flex-between">
+      <h2 style="margin:0; font-size:0.9rem; font-weight:800;">Останні події контролерів (GateEvent)</h2>
+      <span class="font-mono" style="font-size:0.72rem; color:var(--text-muted);">Live DB Log</span>
+    </div>
+
+    <div>
+      {% for ev in recent_events %}
+        <div class="flex-between" style="padding:0.55rem 0; font-size:0.76rem; {% if not forloop.first %}border-top:1px solid var(--border-divider);{% endif %}">
+          <div class="flex-row" style="gap:0.6rem; min-width:0;">
+            <span class="font-mono" style="font-size:10px; font-weight:700; padding:0.15rem 0.45rem; border-radius:6px; background:var(--bg-muted); color:var(--text-main); flex-shrink:0;">
+              {{ ev.gate_id }}
+            </span>
+            <strong class="font-mono" style="flex-shrink:0;">{{ ev.plate_number|default:"—" }}</strong>
+            <span style="color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ ev.message }}</span>
+          </div>
+          <span class="font-mono" style="font-size:11px; color:var(--text-muted); flex-shrink:0;">{{ ev.created_at|date:"H:i:s" }}</span>
+        </div>
+      {% empty %}
+        <p style="margin:0; font-size:0.76rem; color:var(--text-muted);">Подій ще немає.</p>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function setEntryPlate(plate) {
+  const el = document.getElementById('id_entry_plate');
+  if (el) {
+    el.value = plate;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}
+
+(function () {
+  // Live polling Exit Gate X-01 status every 2 seconds while waiting for QR payment
+  const tft = document.getElementById('exit-tft-screen');
+  if (!tft) return;
+  const sessionId = tft.getAttribute('data-poll-session');
+  if (!sessionId) return;
+
+  const timer = setInterval(() => {
+    fetch(`/api/v1/gates/exit/status/${sessionId}/`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data) return;
+        if (data.action === 'OPEN') {
+          clearInterval(timer);
+          window.location.href = `/simulator/?exit_session=${sessionId}`;
+        }
+      })
+      .catch(() => {});
+  }, 2000);
+})();
+</script>
+{% endblock %}

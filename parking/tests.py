@@ -463,3 +463,78 @@ class GuestOneTimeQRTests(TestCase):
         self.assertEqual(refresh_resp.status_code, 200)
         self.assertContains(refresh_resp, "/q/demo9f3a")
         self.assertContains(refresh_resp, "НЕ ОПЛАЧЕНО")
+
+
+
+class GateAndPosSimulatorTests(TestCase):
+    def setUp(self):
+        self.tariff = Tariff.get_active()
+
+    def test_entry_exit_qr_pos_and_photocell_lifecycle(self):
+        # Invalid region plate rejected at Entry Gate E-01
+        bad = self.client.post(
+            reverse("parking:simulator_entry"),
+            {"plate_number": "ZZ 1234 AA", "backdate_minutes": "45"},
+        )
+        self.assertEqual(bad.status_code, 200)
+        self.assertFalse(ParkingSession.objects.filter(plate_number="ZZ1234AA").exists())
+
+        # Valid EV plate enters (backdated 45 min so payment is required on exit)
+        entry_resp = self.client.post(
+            reverse("parking:simulator_entry"),
+            {"plate_number": "KA 8821 YA", "backdate_minutes": "45"},
+            follow=True,
+        )
+        self.assertEqual(entry_resp.status_code, 200)
+        session = ParkingSession.objects.get(plate_number="KA8821YA")
+        self.assertEqual(session.status, ParkingSession.Status.ACTIVE)
+
+        # Car approaches Exit Gate X-01 -> generates scannable SVG QR code
+        exit_resp = self.client.post(
+            reverse("parking:simulator_exit"),
+            {"plate_number": "KA 8821 YA"},
+            follow=True,
+        )
+        self.assertEqual(exit_resp.status_code, 200)
+        self.assertContains(exit_resp, "data:image/svg+xml;base64,")
+        session.refresh_from_db()
+        self.assertEqual(session.status, ParkingSession.Status.PAYMENT_REQUIRED)
+
+        status_before = self.client.get(
+            reverse("parking:api_exit_gate_status", args=[session.id])
+        ).json()
+        self.assertEqual(status_before["action"], "SHOW_PAYMENT")
+
+        # Tap POS NFC terminal -> settles payment and opens exit gate
+        pos_resp = self.client.post(
+            reverse("parking:simulator_pos_pay", args=[session.id]),
+            follow=True,
+        )
+        self.assertEqual(pos_resp.status_code, 200)
+        self.assertContains(pos_resp, "ШЛАГБАУМ OPEN")
+
+        status_after = self.client.get(
+            reverse("parking:api_exit_gate_status", args=[session.id])
+        ).json()
+        self.assertEqual(status_after["action"], "OPEN")
+
+        # Confirm IR photocell exit pass -> CLOSED
+        self.client.post(
+            reverse("parking:simulator_passed", args=[session.id]),
+            {"action": "confirm_exit"},
+        )
+        session.refresh_from_db()
+        self.assertEqual(session.status, ParkingSession.Status.CLOSED)
+
+    def test_entry_rollback_cancels_session(self):
+        self.client.post(
+            reverse("parking:simulator_entry"),
+            {"plate_number": "BC 5544 AA", "backdate_minutes": "0"},
+        )
+        session = ParkingSession.objects.get(plate_number="BC5544AA")
+        self.client.post(
+            reverse("parking:simulator_passed", args=[session.id]),
+            {"action": "cancel_entry"},
+        )
+        session.refresh_from_db()
+        self.assertEqual(session.status, ParkingSession.Status.CANCELLED)

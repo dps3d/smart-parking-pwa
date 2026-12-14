@@ -69,3 +69,26 @@ def generate_receipt_number(dt=None) -> str:
     yymm = dt.strftime("%y%m")
     suffix = secrets.token_hex(2).upper()
     return f"RX-{yymm}-{suffix}"
+
+
+
+def generate_qr_svg_data_uri(content: str) -> str:
+    """Generate a crisp scannable SVG QR code as a base64 data URI."""
+    import base64
+    from io import BytesIO
+    import qrcode
+    import qrcode.image.svg
+
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=8,
+        border=2,
+    )
+    qr.add_data(content)
+    qr.make(fit=True)
+    img = qr.make_image(image_factory=qrcode.image.svg.SvgPathImage)
+    buf = BytesIO()
+    img.save(buf)
+    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/svg+xml;base64,{encoded}"
