@@ -538,3 +538,67 @@ class GateAndPosSimulatorTests(TestCase):
         )
         session.refresh_from_db()
         self.assertEqual(session.status, ParkingSession.Status.CANCELLED)
+
+
+
+class DispatcherDashboardTests(TestCase):
+    def setUp(self):
+        call_command("seed_demo")
+        self.tariff = Tariff.get_active()
+
+    def test_dispatcher_dashboard_and_search_render(self):
+        resp = self.client.get(reverse("parking:dispatcher"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Панель керування паркінгом")
+        self.assertContains(resp, "BC 1234 AA")
+
+        search_resp = self.client.get(reverse("parking:dispatcher") + "?q=вс+1234")
+        self.assertEqual(search_resp.status_code, 200)
+        self.assertContains(search_resp, "BC 1234 AA")
+
+    def test_dispatcher_tariff_validation_and_update(self):
+        bad = self.client.post(
+            reverse("parking:dispatcher_tariff"),
+            {
+                "hourly_rate": "-5",
+                "free_minutes": "500",
+                "exit_window_minutes": "2",
+                "daily_max": "5",
+                "qr_ttl_seconds": "10",
+            },
+        )
+        self.assertEqual(bad.status_code, 200)
+        self.tariff.refresh_from_db()
+        self.assertEqual(self.tariff.hourly_rate, Decimal("40.00"))
+
+        ok = self.client.post(
+            reverse("parking:dispatcher_tariff"),
+            {
+                "hourly_rate": "50",
+                "free_minutes": "20",
+                "exit_window_minutes": "15",
+                "daily_max": "350",
+                "qr_ttl_seconds": "300",
+            },
+        )
+        self.assertRedirects(ok, reverse("parking:dispatcher"))
+        self.tariff.refresh_from_db()
+        self.assertEqual(self.tariff.hourly_rate, Decimal("50.00"))
+        self.assertEqual(self.tariff.free_minutes, 20)
+
+    def test_manual_gate_open_and_manual_session_close(self):
+        self.client.post(reverse("parking:dispatcher_manual_gate"), {"gate_id": "X-01"})
+        from .models import GateEvent
+
+        self.assertTrue(
+            GateEvent.objects.filter(
+                gate_id="X-01", event_type=GateEvent.EventType.MANUAL_OPEN
+            ).exists()
+        )
+
+        open_sess = ParkingSession.objects.filter(
+            status__in=ParkingSession.OPEN_STATUSES
+        ).first()
+        self.client.post(reverse("parking:dispatcher_close_session", args=[open_sess.id]))
+        open_sess.refresh_from_db()
+        self.assertEqual(open_sess.status, ParkingSession.Status.MANUAL_CLOSED)

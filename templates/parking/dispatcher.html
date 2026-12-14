@@ -1,0 +1,325 @@
+{% extends "base.html" %}
+
+{% block title %}Панель диспетчера — Bosco Lviv Parking{% endblock %}
+{% block header_class %}wide{% endblock %}
+{% block main_class %}wide{% endblock %}
+
+{% block extra_head %}
+<style>
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem;
+  }
+  @media (min-width: 780px) {
+    .kpi-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  .disp-two-col {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.15rem;
+  }
+  @media (min-width: 860px) {
+    .disp-two-col {
+      grid-template-columns: 1fr 1.25fr;
+      align-items: start;
+    }
+  }
+  .table-scroll {
+    width: 100%;
+    overflow-x: auto;
+  }
+  .disp-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.78rem;
+  }
+  .disp-table th {
+    text-align: left;
+    font-size: 0.67rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    padding: 0.6rem 0.7rem;
+    border-bottom: 1px solid var(--border-card);
+    white-space: nowrap;
+  }
+  .disp-table td {
+    padding: 0.75rem 0.7rem;
+    border-bottom: 1px solid var(--border-divider);
+    vertical-align: middle;
+  }
+  .disp-table tr:last-child td {
+    border-bottom: 0;
+  }
+  .status-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+  }
+  .st-active { background: var(--brand-blue-soft); color: var(--brand-blue); }
+  .st-pay { background: var(--amber-bg); color: var(--amber-text); border: 1px solid var(--amber-border); }
+  .st-paid { background: rgba(16, 185, 129, 0.16); color: var(--emerald); }
+  .st-closed { background: var(--bg-muted); color: var(--text-sub); }
+  .st-cancel { background: var(--rose-soft); color: var(--rose); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="screen-enter space-y-5">
+  <!-- Заголовок панелі диспетчера -->
+  <div class="flex-between" style="flex-wrap:wrap;">
+    <div>
+      <p class="eyebrow">НАВЧАЛЬНИЙ ЦЕНТР BOSCO LVIV · ДИСПЕТЧЕРСЬКА</p>
+      <h1 class="h1-title">Панель керування паркінгом</h1>
+    </div>
+    <div class="flex-row" style="gap:0.5rem;">
+      <a href="{% url 'parking:simulator' %}" class="btn-light" style="height:38px; padding:0 0.85rem; font-size:0.76rem; border-radius:12px;">
+        Симулятор стійок
+      </a>
+      <a href="/admin/" target="_blank" class="btn-dark" style="height:38px; padding:0 0.9rem; font-size:0.76rem; border-radius:12px;">
+        Django Admin ↗
+      </a>
+    </div>
+  </div>
+
+  <!-- 4 KPI-картки -->
+  <div class="kpi-grid">
+    <div class="card-subtle">
+      <p class="eyebrow">ЗАРАЗ НА ПАРКІНГУ</p>
+      <p class="font-mono" style="margin:0.3rem 0 0; font-size:1.75rem; font-weight:800;">{{ kpi_active_count }}</p>
+      <p style="margin:0.15rem 0 0; font-size:0.72rem; color:var(--text-sub);">Відкритих сесій</p>
+    </div>
+
+    <div class="card-subtle">
+      <p class="eyebrow">ВИРУЧКА СЬОГОДНІ</p>
+      <p class="font-mono" style="margin:0.3rem 0 0; font-size:1.75rem; font-weight:800; color:var(--brand-blue);">₴{{ kpi_today_revenue }}</p>
+      <p style="margin:0.15rem 0 0; font-size:0.72rem; color:var(--text-sub);">Усі канали (PWA / QR / POS)</p>
+    </div>
+
+    <div class="card-subtle">
+      <p class="eyebrow">ЗАЇЗДІВ СЬОГОДНІ</p>
+      <p class="font-mono" style="margin:0.3rem 0 0; font-size:1.75rem; font-weight:800;">{{ kpi_today_sessions }}</p>
+      <p style="margin:0.15rem 0 0; font-size:0.72rem; color:var(--text-sub);">Усього за добу</p>
+    </div>
+
+    <div class="card-subtle">
+      <p class="eyebrow">ВУЗЛИ ESP32-S3</p>
+      <p class="font-mono" style="margin:0.3rem 0 0; font-size:1.15rem; font-weight:800; color:var(--emerald);">E-01 &amp; X-01 OK</p>
+      <p class="font-mono" style="margin:0.2rem 0 0; font-size:0.70rem; color:var(--text-sub);">RSSI −58 dBm · Heartbeat OK</p>
+    </div>
+  </div>
+
+  <!-- Аварійне відкриття шлагбаумів + Редактор тарифів -->
+  <div class="disp-two-col">
+    <!-- Ручне керування стійками -->
+    <section class="card-white space-y-4">
+      <div>
+        <p class="eyebrow">АВАРІЙНЕ КЕРУВАННЯ</p>
+        <h2 style="margin:0.15rem 0 0; font-size:1rem; font-weight:800;">Ручне відкриття шлагбаумів</h2>
+        <p style="margin:0.25rem 0 0; font-size:0.75rem; color:var(--text-sub); line-height:1.5;">
+          Миттєва команда <span class="font-mono">OPEN</span> на реле стійки (для спецтранспорту, швидкої або аварійного випуску авто). Подія фіксується в журналі.
+        </p>
+      </div>
+
+      <div class="grid-2">
+        <form method="post" action="{% url 'parking:dispatcher_manual_gate' %}" style="margin:0;">
+          {% csrf_token %}
+          <input type="hidden" name="gate_id" value="E-01" />
+          <button type="submit" class="btn-dark" style="width:100%; height:48px; font-size:0.8rem;">
+            ↑ Відкрити в’їзд E-01
+          </button>
+        </form>
+        <form method="post" action="{% url 'parking:dispatcher_manual_gate' %}" style="margin:0;">
+          {% csrf_token %}
+          <input type="hidden" name="gate_id" value="X-01" />
+          <button type="submit" class="btn-blue" style="height:48px; font-size:0.8rem;">
+            ↑ Відкрити виїзд X-01
+          </button>
+        </form>
+      </div>
+
+      <div class="card-dark-session space-y-2" style="border-radius:16px; padding:0.9rem 1rem;">
+        <div class="flex-between" style="font-size:0.74rem;">
+          <span class="font-mono" style="color:#94A3B8;">В’їзна стійка E-01</span>
+          <span class="font-mono" style="color:#34D399; font-weight:700;">ONLINE · −58 dBm</span>
+        </div>
+        <div class="flex-between" style="font-size:0.74rem;">
+          <span class="font-mono" style="color:#94A3B8;">Виїзна стійка X-01</span>
+          <span class="font-mono" style="color:#34D399; font-weight:700;">ONLINE · −61 dBm</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Налаштування тарифної сітки -->
+    <section class="card-white space-y-3">
+      <div>
+        <p class="eyebrow">ТАРИФНА СІТКА</p>
+        <h2 style="margin:0.15rem 0 0; font-size:1rem; font-weight:800;">{{ tariff.name }}</h2>
+      </div>
+
+      <form id="tariff-form" method="post" action="{% url 'parking:dispatcher_tariff' %}" novalidate class="space-y-3">
+        {% csrf_token %}
+        <div class="grid-3">
+          <div>
+            <label class="input-label" for="{{ tariff_form.hourly_rate.id_for_label }}">Ставка (₴/год)</label>
+            {{ tariff_form.hourly_rate }}
+          </div>
+          <div>
+            <label class="input-label" for="{{ tariff_form.free_minutes.id_for_label }}">Пільга (хв)</label>
+            {{ tariff_form.free_minutes }}
+          </div>
+          <div>
+            <label class="input-label" for="{{ tariff_form.exit_window_minutes.id_for_label }}">Вікно виїзду (хв)</label>
+            {{ tariff_form.exit_window_minutes }}
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label class="input-label" for="{{ tariff_form.daily_max.id_for_label }}">Добовий ліміт (₴)</label>
+            {{ tariff_form.daily_max }}
+          </div>
+          <div>
+            <label class="input-label" for="{{ tariff_form.qr_ttl_seconds.id_for_label }}">Дія QR-коду (сек)</label>
+            {{ tariff_form.qr_ttl_seconds }}
+          </div>
+        </div>
+
+        {% if tariff_form.errors %}
+          <p style="margin:0; font-size:0.73rem; color:var(--rose); font-weight:600;">
+            {% for field, errs in tariff_form.errors.items %}{{ errs.0 }} {% endfor %}
+          </p>
+        {% endif %}
+
+        <button type="submit" class="btn-dark" style="width:100%; height:44px; font-size:0.82rem;">
+          Зберегти тарифні параметри
+        </button>
+      </form>
+
+      {% include "parking/includes/validation_panel.html" with form=tariff_form target_form_id="tariff-form" %}
+    </section>
+  </div>
+
+  <!-- Журнал паркувальних сесій -->
+  <section class="card-white space-y-4">
+    <div class="flex-between" style="flex-wrap:wrap;">
+      <div>
+        <p class="eyebrow">БАЗА ДАНИХ · PARKING_SESSIONS</p>
+        <h2 style="margin:0.15rem 0 0; font-size:1.05rem; font-weight:800;">Журнал паркувальних сесій</h2>
+      </div>
+
+      <form method="get" action="{% url 'parking:dispatcher' %}" class="flex-row" style="gap:0.45rem; flex-wrap:wrap;">
+        <input type="hidden" name="status" value="{{ status_filter }}" />
+        <input
+          type="text"
+          name="q"
+          value="{{ search_query }}"
+          placeholder="Пошук за номером (BC 1234 AA)"
+          class="input-field font-mono"
+          style="height:38px; width:220px; font-size:0.78rem;"
+        />
+        <button type="submit" class="btn-dark" style="height:38px; padding:0 0.9rem; font-size:0.76rem; border-radius:12px;">
+          Знайти
+        </button>
+      </form>
+    </div>
+
+    <div class="mode-Seg">
+      <a href="?status=all{% if search_query %}&q={{ search_query }}{% endif %}" class="mode-btn {% if status_filter == 'all' %}active-dark{% endif %}">Усі</a>
+      <a href="?status=open{% if search_query %}&q={{ search_query }}{% endif %}" class="mode-btn {% if status_filter == 'open' %}active-dark{% endif %}">На паркінгу</a>
+      <a href="?status=paid{% if search_query %}&q={{ search_query }}{% endif %}" class="mode-btn {% if status_filter == 'paid' %}active-dark{% endif %}">Оплачені</a>
+      <a href="?status=closed{% if search_query %}&q={{ search_query }}{% endif %}" class="mode-btn {% if status_filter == 'closed' %}active-dark{% endif %}">Завершені</a>
+    </div>
+
+    <div class="table-scroll">
+      <table class="disp-table">
+        <thead>
+          <tr>
+            <th>#ID</th>
+            <th>Держномер</th>
+            <th>Статус</th>
+            <th>В’їзд</th>
+            <th>Тривалість</th>
+            <th>Сплачено / Канал</th>
+            <th style="text-align:right;">Дія</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in session_rows %}
+            <tr>
+              <td class="font-mono" style="color:var(--text-muted);">#{{ row.session.id }}</td>
+              <td>{% include "parking/includes/plate_badge.html" with plate=row.session.formatted_plate %}</td>
+              <td>
+                <span class="status-chip {{ row.badge_class }}">{{ row.session.status }}</span>
+              </td>
+              <td class="font-mono">{{ row.session.entry_time|date:"d.m H:i" }}</td>
+              <td class="font-mono">{{ row.duration }}</td>
+              <td>
+                <span class="font-mono" style="font-weight:700;">₴{{ row.display_amount }}</span>
+                <span style="font-size:11px; color:var(--text-muted); margin-left:4px;">{{ row.channel_label }}</span>
+              </td>
+              <td style="text-align:right; white-space:nowrap;">
+                {% if row.payment %}
+                  <a href="{% url 'parking:receipt_pdf' row.payment.receipt_number %}" style="font-size:0.74rem; font-weight:700; color:var(--brand-blue); margin-right:0.5rem;">
+                    PDF ↓
+                  </a>
+                {% endif %}
+                {% if row.session.is_open %}
+                  <form method="post" action="{% url 'parking:dispatcher_close_session' row.session.id %}" style="display:inline; margin:0;">
+                    {% csrf_token %}
+                    <button type="submit" class="tool-chip" title="Закрити сесію вручну диспетчером">
+                      Закрити
+                    </button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="7" style="text-align:center; padding:1.5rem; color:var(--text-muted);">
+                Сесій за заданим фільтром не знайдено.
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Журнал подій контролерів -->
+  <section class="card-white space-y-3">
+    <div class="flex-between">
+      <h2 style="margin:0; font-size:0.95rem; font-weight:800;">Журнал подій шлагбаумів (GateEvent)</h2>
+      <span class="font-mono" style="font-size:0.72rem; color:var(--text-muted);">Останні 15 записів</span>
+    </div>
+    <div>
+      {% for ev in recent_events %}
+        <div class="flex-between" style="padding:0.55rem 0; font-size:0.76rem; {% if not forloop.first %}border-top:1px solid var(--border-divider);{% endif %}">
+          <div class="flex-row" style="gap:0.55rem; min-width:0;">
+            <span class="font-mono" style="font-size:10px; font-weight:700; padding:0.14rem 0.45rem; border-radius:6px; background:var(--bg-muted); flex-shrink:0;">
+              {{ ev.gate_id }}
+            </span>
+            <span class="font-mono" style="font-size:10px; color:var(--brand-blue); font-weight:700; flex-shrink:0;">
+              {{ ev.event_type }}
+            </span>
+            <strong class="font-mono" style="flex-shrink:0;">{{ ev.plate_number|default:"—" }}</strong>
+            <span style="color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ ev.message }}</span>
+          </div>
+          <span class="font-mono" style="font-size:11px; color:var(--text-muted); flex-shrink:0;">{{ ev.created_at|date:"d.m H:i:s" }}</span>
+        </div>
+      {% empty %}
+        <p style="margin:0; font-size:0.76rem; color:var(--text-muted);">Подій ще немає.</p>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

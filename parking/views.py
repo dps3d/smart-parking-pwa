@@ -6,7 +6,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model, login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.management import call_command
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
@@ -14,7 +14,14 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from .forms import AddVehicleForm, CheckoutPaymentForm, DriverLoginForm, DriverRegistrationForm, GateScanForm
+from .forms import (
+    AddVehicleForm,
+    CheckoutPaymentForm,
+    DriverLoginForm,
+    DriverRegistrationForm,
+    GateScanForm,
+    TariffSettingsForm,
+)
 from .models import GateEvent, NotificationPreference, ParkingSession, Payment, QRToken, Tariff, Vehicle
 from .pdf_receipt import build_receipt_pdf_bytes
 from .services import settle_session_payment
@@ -1276,3 +1283,180 @@ def api_exit_gate_status_view(request, session_id: int):
             "action": "OPEN" if can_open else "SHOW_PAYMENT",
         }
     )
+
+
+
+def _build_dispatcher_context(request, tariff_form=None):
+    tariff = Tariff.get_active()
+    now_local = timezone.localtime()
+    today_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    kpi_active_count = ParkingSession.objects.filter(
+        status__in=ParkingSession.OPEN_STATUSES
+    ).count()
+    kpi_today_sessions = ParkingSession.objects.filter(
+        entry_time__gte=today_start
+    ).count()
+    today_rev = (
+        Payment.objects.filter(
+            status=Payment.Status.SUCCESS, created_at__gte=today_start
+        ).aggregate(total=Sum("amount"))["total"]
+        or Decimal("0.00")
+    )
+
+    status_filter = (request.GET.get("status") or "all").strip().lower()
+    if status_filter not in {"all", "open", "paid", "closed"}:
+        status_filter = "all"
+
+    search_query = (request.GET.get("q") or "").strip()
+    qs = ParkingSession.objects.select_related("tariff", "user").prefetch_related("payments")
+
+    if status_filter == "open":
+        qs = qs.filter(status__in=ParkingSession.OPEN_STATUSES)
+    elif status_filter == "paid":
+        qs = qs.filter(status=ParkingSession.Status.PAID)
+    elif status_filter == "closed":
+        qs = qs.filter(
+            status__in=[
+                ParkingSession.Status.CLOSED,
+                ParkingSession.Status.MANUAL_CLOSED,
+                ParkingSession.Status.CANCELLED,
+            ]
+        )
+
+    if search_query:
+        norm_q = normalize_plate(search_query)
+        qs = qs.filter(plate_number__icontains=norm_q or search_query)
+
+    badge_map = {
+        ParkingSession.Status.ENTERING: "st-active",
+        ParkingSession.Status.ACTIVE: "st-active",
+        ParkingSession.Status.PAYMENT_REQUIRED: "st-pay",
+        ParkingSession.Status.PAID: "st-paid",
+        ParkingSession.Status.CLOSED: "st-closed",
+        ParkingSession.Status.MANUAL_CLOSED: "st-closed",
+        ParkingSession.Status.CANCELLED: "st-cancel",
+    }
+
+    session_rows = []
+    for sess in qs[:40]:
+        pay = sess.payments.first()
+        if sess.is_open and not sess.has_valid_exit_window():
+            fee = sess.calculate_fee_breakdown()
+            display_amt = f"{fee['amount_due']:.2f}"
+        else:
+            display_amt = f"{sess.amount_paid:.2f}"
+
+        channel_lbl = pay.channel if pay else ("GRACE" if sess.is_grace_exit else "—")
+        session_rows.append(
+            {
+                "session": sess,
+                "payment": pay,
+                "badge_class": badge_map.get(sess.status, "st-closed"),
+                "duration": format_duration_uk(sess.elapsed_seconds()),
+                "display_amount": display_amt,
+                "channel_label": channel_lbl,
+            }
+        )
+
+    if tariff_form is None:
+        tariff_form = TariffSettingsForm(
+            initial={
+                "hourly_rate": int(tariff.hourly_rate),
+                "free_minutes": tariff.free_minutes,
+                "exit_window_minutes": tariff.exit_window_minutes,
+                "daily_max": int(tariff.daily_max or 300),
+                "qr_ttl_seconds": tariff.qr_ttl_seconds,
+            }
+        )
+
+    return {
+        "tariff": tariff,
+        "tariff_form": tariff_form,
+        "kpi_active_count": kpi_active_count,
+        "kpi_today_revenue": f"{today_rev:.2f}",
+        "kpi_today_sessions": kpi_today_sessions,
+        "status_filter": status_filter,
+        "search_query": search_query,
+        "session_rows": session_rows,
+        "recent_events": list(GateEvent.objects.all()[:15]),
+        "show_bottom_nav": False,
+        "active_area": "dispatcher",
+    }
+
+
+def dispatcher_view(request):
+    """Custom Dispatcher Dashboard (/dispatcher/) for monitoring, tariffs, and manual overrides."""
+    ctx = _build_dispatcher_context(request)
+    return render(request, "parking/dispatcher.html", ctx)
+
+
+@require_POST
+def dispatcher_tariff_view(request):
+    """Update active parking tariff parameters with strict numeric range validation."""
+    form = TariffSettingsForm(request.POST)
+    if not form.is_valid():
+        ctx = _build_dispatcher_context(request, tariff_form=form)
+        return render(request, "parking/dispatcher.html", ctx)
+
+    tariff = Tariff.get_active()
+    tariff.hourly_rate = form.cleaned_data["hourly_rate_val"]
+    tariff.free_minutes = form.cleaned_data["free_minutes_val"]
+    tariff.exit_window_minutes = form.cleaned_data["exit_window_minutes_val"]
+    tariff.daily_max = form.cleaned_data["daily_max_val"]
+    tariff.qr_ttl_seconds = form.cleaned_data["qr_ttl_seconds_val"]
+    tariff.save()
+
+    messages.success(
+        request,
+        f"Тариф оновлено: ₴{tariff.hourly_rate}/год · {tariff.free_minutes} хв безкоштовно.",
+    )
+    return redirect("parking:dispatcher")
+
+
+@require_POST
+def dispatcher_manual_gate_view(request):
+    """Emergency manual barrier open command logged to GateEvent."""
+    gate_id = (request.POST.get("gate_id") or "E-01").strip().upper()
+    if gate_id not in ("E-01", "X-01"):
+        gate_id = "E-01"
+    direction = (
+        GateEvent.Direction.ENTRY if gate_id == "E-01" else GateEvent.Direction.EXIT
+    )
+    GateEvent.objects.create(
+        gate_id=gate_id,
+        direction=direction,
+        event_type=GateEvent.EventType.MANUAL_OPEN,
+        plate_number="",
+        message=f"Аварійне ручне відкриття стійки {gate_id} диспетчером",
+    )
+    messages.success(request, f"Команду ручного відкриття надіслано на стійку {gate_id}!")
+    return redirect("parking:dispatcher")
+
+
+@require_POST
+def dispatcher_close_session_view(request, session_id: int):
+    """Manually close an open session from the Dispatcher Dashboard."""
+    session = get_object_or_404(ParkingSession, id=session_id)
+    now = timezone.now()
+    if session.is_open:
+        session.status = ParkingSession.Status.MANUAL_CLOSED
+        session.exit_time = now
+        session.exit_gate = session.exit_gate or "X-01"
+        session.notes = "Закрито вручну диспетчером"
+        session.save(update_fields=["status", "exit_time", "exit_gate", "notes", "updated_at"])
+
+        QRToken.objects.filter(session=session, is_invalidated=False).update(
+            is_invalidated=True, used_at=now
+        )
+        GateEvent.objects.create(
+            gate_id=session.exit_gate,
+            direction=GateEvent.Direction.EXIT,
+            event_type=GateEvent.EventType.MANUAL_OPEN,
+            plate_number=session.plate_number,
+            session=session,
+            message=f"Сесію #{session.id} закрито вручну диспетчером (MANUAL_CLOSED)",
+            created_at=now,
+        )
+        messages.info(request, f"Сесію #{session.id} ({session.formatted_plate}) закрито вручну.")
+    return redirect("parking:dispatcher")

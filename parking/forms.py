@@ -426,3 +426,147 @@ class GateScanForm(forms.Form):
         except ValueError:
             cleaned["backdate_int"] = 0
         return cleaned
+
+
+
+class TariffSettingsForm(forms.Form):
+    """Validates active tariff parameters edited in Dispatcher Dashboard."""
+
+    hourly_rate = forms.CharField(
+        label="Погодинна ставка (₴)",
+        required=False,
+        widget=forms.NumberInput(
+            attrs={
+                "class": "input-field font-mono",
+                "step": "1",
+                "data-validate": "hourly_rate",
+            }
+        ),
+    )
+    free_minutes = forms.CharField(
+        label="Пільговий час (хв)",
+        required=False,
+        widget=forms.NumberInput(
+            attrs={
+                "class": "input-field font-mono",
+                "step": "1",
+                "data-validate": "free_minutes",
+            }
+        ),
+    )
+    exit_window_minutes = forms.CharField(
+        label="Вікно виїзду (хв)",
+        required=False,
+        widget=forms.NumberInput(
+            attrs={
+                "class": "input-field font-mono",
+                "step": "1",
+                "data-validate": "exit_window",
+            }
+        ),
+    )
+    daily_max = forms.CharField(
+        label="Добовий ліміт (₴)",
+        required=False,
+        widget=forms.NumberInput(
+            attrs={
+                "class": "input-field font-mono",
+                "step": "10",
+            }
+        ),
+    )
+    qr_ttl_seconds = forms.CharField(
+        label="Дія QR-коду (сек)",
+        required=False,
+        widget=forms.NumberInput(
+            attrs={
+                "class": "input-field font-mono",
+                "step": "30",
+            }
+        ),
+    )
+
+    def __init__(self, *args, **kwargs):
+        self.validation_reports = []
+        super().__init__(*args, **kwargs)
+
+    def _check_decimal(self, raw, field, label, min_v, max_v, unit):
+        from decimal import Decimal, InvalidOperation
+
+        val_str = (raw or "").strip().replace(",", ".")
+        try:
+            num = Decimal(val_str)
+            ok = Decimal(str(min_v)) <= num <= Decimal(str(max_v))
+            detail = (
+                f"Значення {num} {unit} у допустимих межах"
+                if ok
+                else f"Значення {num} поза діапазоном {min_v}–{max_v} {unit}"
+            )
+        except (InvalidOperation, ValueError):
+            num = None
+            ok = False
+            detail = f"Введіть коректне число від {min_v} до {max_v} {unit}"
+
+        report = {
+            "field": field,
+            "field_label": label,
+            "valid": ok,
+            "rules": [
+                {
+                    "code": f"{field}_range",
+                    "label": f"Діапазон {min_v}–{max_v} {unit}",
+                    "passed": ok,
+                    "detail": detail,
+                }
+            ],
+            "errors": [] if ok else [detail],
+        }
+        return num, report
+
+    def clean(self):
+        cleaned = super().clean()
+
+        rate, r_rep = self._check_decimal(
+            cleaned.get("hourly_rate"), "hourly_rate", "Погодинна ставка", 1, 2000, "₴"
+        )
+        free_m, f_rep = self._check_decimal(
+            cleaned.get("free_minutes"), "free_minutes", "Пільговий час", 0, 180, "хв"
+        )
+        exit_m, e_rep = self._check_decimal(
+            cleaned.get("exit_window_minutes"), "exit_window_minutes", "Вікно виїзду", 5, 60, "хв"
+        )
+        daily, d_rep = self._check_decimal(
+            cleaned.get("daily_max"), "daily_max", "Добовий ліміт", 10, 10000, "₴"
+        )
+        ttl, t_rep = self._check_decimal(
+            cleaned.get("qr_ttl_seconds"), "qr_ttl_seconds", "TTL QR-коду", 60, 1800, "сек"
+        )
+
+        self.validation_reports = [r_rep, f_rep, e_rep, d_rep, t_rep]
+
+        if not r_rep["valid"]:
+            self.add_error("hourly_rate", r_rep["errors"][0])
+        else:
+            cleaned["hourly_rate_val"] = rate.quantize(rate.__class__("0.01"))
+
+        if not f_rep["valid"]:
+            self.add_error("free_minutes", f_rep["errors"][0])
+        else:
+            cleaned["free_minutes_val"] = int(free_m)
+
+        if not e_rep["valid"]:
+            self.add_error("exit_window_minutes", e_rep["errors"][0])
+        else:
+            cleaned["exit_window_minutes_val"] = int(exit_m)
+
+        if not d_rep["valid"]:
+            self.add_error("daily_max", d_rep["errors"][0])
+        else:
+            cleaned["daily_max_val"] = daily.quantize(daily.__class__("0.01"))
+
+        if not t_rep["valid"]:
+            self.add_error("qr_ttl_seconds", t_rep["errors"][0])
+        else:
+            cleaned["qr_ttl_seconds_val"] = int(ttl)
+
+        return cleaned

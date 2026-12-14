@@ -45,7 +45,7 @@
         <a href="{% url 'parking:simulator' %}" class="mode-btn {% if active_area == 'simulator' %}active-dark{% endif %}">
           Стійки
         </a>
-        <a href="/dispatcher/" class="mode-btn {% if active_area == 'dispatcher' %}active-dark{% endif %}">
+        <a href="{% url 'parking:dispatcher' %}" class="mode-btn {% if active_area == 'dispatcher' %}active-dark{% endif %}">
           Диспетчер
         </a>
       </div>
